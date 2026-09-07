@@ -64,7 +64,10 @@ class AnsweringAgent:
             "stream": False,
             "extra_body": {
                 "thinking": {
-                    "type": "disabled"
+                    # FIXED: this now actually reads THINKING_DISABLED
+                    # from config instead of being hardcoded, so changing
+                    # the config value has a real effect.
+                    "type": "disabled" if THINKING_DISABLED else "enabled"
                 }
             },
         }
