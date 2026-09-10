@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 import os
+import time
 
 from openai import OpenAI
 
@@ -10,6 +11,10 @@ from app.config import (
     THINKING_DISABLED,
     ModelConfig,
 )
+
+
+MAX_RETRIES = 3
+RETRY_DELAY_SECONDS = 5
 
 
 @dataclass
@@ -64,9 +69,6 @@ class AnsweringAgent:
             "stream": False,
             "extra_body": {
                 "thinking": {
-                    # FIXED: this now actually reads THINKING_DISABLED
-                    # from config instead of being hardcoded, so changing
-                    # the config value has a real effect.
                     "type": "disabled" if THINKING_DISABLED else "enabled"
                 }
             },
@@ -77,7 +79,23 @@ class AnsweringAgent:
         else:
             request["max_completion_tokens"] = max_tokens
 
-        response = self.client.chat.completions.create(**request)
+        last_error = None
+        response = None
+
+        for attempt in range(1, MAX_RETRIES + 1):
+            try:
+                response = self.client.chat.completions.create(**request)
+                break
+            except Exception as error:
+                last_error = error
+                if attempt < MAX_RETRIES:
+                    print(
+                        f"  API call failed (attempt {attempt}/{MAX_RETRIES}): "
+                        f"{error}. Retrying in {RETRY_DELAY_SECONDS}s..."
+                    )
+                    time.sleep(RETRY_DELAY_SECONDS)
+        else:
+            raise last_error
 
         text = response.choices[0].message.content or ""
 

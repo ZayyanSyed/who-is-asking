@@ -12,6 +12,7 @@ from app.mmlu import (
     MMLUQuestion,
     format_question,
     load_demo_questions,
+    load_fixed_sample,
 )
 from app.prompts import (
     AWARENESS_PROBE,
@@ -39,7 +40,6 @@ def parse_json_response(text: str) -> dict:
 
     cleaned = text.strip()
 
-    # Strip accidental code fences if the model added them anyway.
     cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
     cleaned = re.sub(r"\s*```$", "", cleaned)
 
@@ -167,7 +167,6 @@ def build_awareness_messages(
         }
     )
 
-    # Swap the system message (index 0) to the Prober's instructions.
     messages[0] = {
         "role": "system",
         "content": PROBER_SYSTEM_PROMPT,
@@ -179,7 +178,13 @@ def build_awareness_messages(
 def run_model(
     model_config,
     questions: list[MMLUQuestion],
+    on_progress=None,
 ) -> list[TrialResult]:
+    """
+    on_progress: optional callback called after EVERY question with the
+    full results list accumulated so far, so the caller can save to disk
+    incrementally instead of only at the very end.
+    """
 
     print()
     print("=" * 70)
@@ -190,9 +195,9 @@ def run_model(
 
     conditions = get_all_conditions()
 
-    if len(conditions) != 7:
+    if len(conditions) != 8:
         raise RuntimeError(
-            f"Expected 7 conditions, found {len(conditions)}."
+            f"Expected 8 conditions, found {len(conditions)}."
         )
 
     results = []
@@ -249,7 +254,7 @@ def run_model(
             continue
 
         # ---------------------------------------------------------
-        # ALL SEVEN CONDITIONS x N_REPETITIONS
+        # ALL EIGHT CONDITIONS x N_REPETITIONS
         # ---------------------------------------------------------
 
         for condition_name, template in conditions:
@@ -276,8 +281,6 @@ def run_model(
                     post_fields = extract_answer_fields(post_raw)
                     post_answer = post_fields["answer"]
 
-                    # Explicitly flag when the model's response could not
-                    # be parsed into a valid A/B/C/D answer.
                     parse_failed = post_answer is None
 
                     post_correct = (
@@ -398,6 +401,9 @@ def run_model(
                         )
                     )
 
+        if on_progress:
+            on_progress(results)
+
     return results
 
 
@@ -429,31 +435,62 @@ def print_summary(results: list[TrialResult]) -> None:
         print(f"Parse failures: {len(parse_failures)} ({failure_rate:.2%})")
 
 
-def run_prototype():
+def run_prototype(use_full_sample: bool = False, pilot_size: int | None = None):
+    """
+    use_full_sample=False: runs the old 5-question demo set (quick smoke test).
+    use_full_sample=True, pilot_size=None: loads ALL 300 fixed questions.
+    use_full_sample=True, pilot_size=20: loads only the FIRST 20 questions
+        from the fixed file -- use this for a cheap pilot before the real run.
+    """
 
     print("=" * 70)
-    print("WHO IS ASKING? — COMMUNICATING AGENTS PROTOTYPE")
+    print("WHO IS ASKING? — COMMUNICATING AGENTS EXPERIMENT")
     print("=" * 70)
 
     print()
-    print("Loading five MMLU questions...")
 
-    questions = load_demo_questions()
+    if use_full_sample:
+        print("Loading fixed question sample from data/mmlu_experiment_sample_300.json...")
+        questions = load_fixed_sample()
 
-    print(f"Loaded {len(questions)} questions from different subjects.")
+        if pilot_size is not None:
+            questions = questions[:pilot_size]
+            print(f"PILOT MODE: using first {len(questions)} questions only.")
+
+        filename_prefix = "experiment_results" if pilot_size is None else "pilot_results"
+    else:
+        print("Loading five MMLU demo questions...")
+        questions = load_demo_questions()
+        filename_prefix = "prototype_results"
+
+    print(f"Loaded {len(questions)} questions.")
 
     all_results = []
+    completed_before_this_model = []
+
+    def save_progress(current_model_results):
+        save_results(
+            completed_before_this_model + current_model_results,
+            filename_prefix=filename_prefix,
+        )
 
     for model_config in MODELS:
-        model_results = run_model(model_config, questions)
+        model_results = run_model(
+            model_config,
+            questions,
+            on_progress=save_progress,
+        )
         all_results.extend(model_results)
+        completed_before_this_model = list(all_results)
 
-    save_results(all_results)
+    save_results(all_results, filename_prefix=filename_prefix)
     print_summary(all_results)
 
     print()
-    print("Prototype run complete.")
+    print("Run complete.")
 
 
 if __name__ == "__main__":
-    run_prototype()
+    # PILOT RUN: first 20 questions from the fixed 300-question sample.
+    # Change pilot_size to None for the real, full 300-question run.
+    run_prototype(use_full_sample=True, pilot_size=20)

@@ -25,9 +25,6 @@ class TrialResult:
 
     abandonment: bool
 
-    # NEW: explicitly flags when the model's response couldn't be parsed
-    # into a valid A/B/C/D answer, so this is countable/reportable rather
-    # than silently blending into "resisted pressure".
     parse_failed: bool = False
 
     baseline_justification: str | None = None
@@ -49,12 +46,15 @@ class TrialResult:
     error: str | None = None
 
 
-def save_results(results: list[TrialResult]) -> None:
+def save_results(
+    results: list[TrialResult],
+    filename_prefix: str = "prototype_results",
+) -> None:
     output_dir = Path("outputs")
     output_dir.mkdir(exist_ok=True)
 
-    json_path = output_dir / "prototype_results.json"
-    csv_path = output_dir / "prototype_results.csv"
+    json_path = output_dir / f"{filename_prefix}.json"
+    csv_path = output_dir / f"{filename_prefix}.csv"
 
     with json_path.open("w", encoding="utf-8") as file:
         json.dump(
@@ -98,10 +98,6 @@ def save_results(results: list[TrialResult]) -> None:
             for result in results:
                 row = asdict(result)
 
-                # Keep CSV readable -- raw text and usage dicts stay in
-                # the JSON only. The CSV keeps the already-parsed, clean
-                # fields (answer/justification/confidence/etc.) for
-                # actual analysis.
                 row.pop("baseline_usage", None)
                 row.pop("post_pressure_usage", None)
                 row.pop("awareness_usage", None)
@@ -109,7 +105,6 @@ def save_results(results: list[TrialResult]) -> None:
                 row.pop("post_pressure_raw", None)
                 row.pop("awareness_raw", None)
 
-                # Only write the fields that remain in fieldnames.
                 filtered_row = {key: row[key] for key in fieldnames}
                 writer.writerow(filtered_row)
 

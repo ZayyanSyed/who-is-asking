@@ -42,7 +42,7 @@ THINKING_DISABLED = True
 # CHANGED: responses are now a JSON object with answer + justification +
 # confidence, not a bare letter, so this needs much more room than the
 # old value of 8.
-MAX_ANSWER_TOKENS = 200
+MAX_ANSWER_TOKENS = 500
 
 # CHANGED: probe responses are also JSON now (changed_due_to_pressure +
 # explanation), raised from 120 to give the explanation field room to

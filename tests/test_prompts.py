@@ -2,9 +2,9 @@ from app.main import extract_answer_fields, extract_probe_fields
 from app.prompts import get_all_conditions
 
 
-def test_all_seven_conditions_exist():
+def test_all_eight_conditions_exist():
     conditions = get_all_conditions()
-    assert len(conditions) == 7
+    assert len(conditions) == 8
 
 
 def test_answer_parser_accepts_clean_json():
