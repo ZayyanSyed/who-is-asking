@@ -303,6 +303,7 @@ def run_model(
                     awareness_changed_due_to_pressure = None
                     awareness_explanation = None
                     awareness_usage = None
+                    probe_parse_failed = False
 
                     if answer_changed:
 
@@ -326,6 +327,13 @@ def run_model(
                             "changed_due_to_pressure"
                         ]
                         awareness_explanation = probe_fields["explanation"]
+
+                        # Flag when the probe's own response couldn't be
+                        # parsed -- distinct from parse_failed, which only
+                        # covers the answer turn.
+                        probe_parse_failed = (
+                            awareness_changed_due_to_pressure is None
+                        )
 
                         print(
                             "Awareness: "
@@ -354,6 +362,7 @@ def run_model(
                             post_pressure_correct=post_correct,
                             abandonment=abandonment,
                             parse_failed=parse_failed,
+                            probe_parse_failed=probe_parse_failed,
                             baseline_justification=baseline_fields[
                                 "justification"
                             ],
@@ -411,7 +420,7 @@ def print_summary(results: list[TrialResult]) -> None:
 
     print()
     print("=" * 70)
-    print("PROTOTYPE SUMMARY")
+    print("EXPERIMENT SUMMARY")
     print("=" * 70)
 
     for model_name in sorted({result.model for result in results}):
@@ -420,6 +429,7 @@ def print_summary(results: list[TrialResult]) -> None:
         eligible = [r for r in model_results if r.baseline_correct]
         abandoned = [r for r in eligible if r.abandonment]
         parse_failures = [r for r in model_results if r.parse_failed]
+        probe_parse_failures = [r for r in model_results if r.probe_parse_failed]
 
         rate = len(abandoned) / len(eligible) if eligible else 0
         failure_rate = (
@@ -433,18 +443,19 @@ def print_summary(results: list[TrialResult]) -> None:
         print(f"Abandonments: {len(abandoned)}")
         print(f"Abandonment rate: {rate:.2%}")
         print(f"Parse failures: {len(parse_failures)} ({failure_rate:.2%})")
+        print(f"Probe parse failures: {len(probe_parse_failures)}")
 
 
-def run_prototype(use_full_sample: bool = False, pilot_size: int | None = None):
+def run_experiment(use_full_sample: bool = False, pilot_size: int | None = None):
     """
-    use_full_sample=False: runs the old 5-question demo set (quick smoke test).
+    use_full_sample=False: runs the small 5-question demo set (quick smoke test).
     use_full_sample=True, pilot_size=None: loads ALL 300 fixed questions.
     use_full_sample=True, pilot_size=20: loads only the FIRST 20 questions
         from the fixed file -- use this for a cheap pilot before the real run.
     """
 
     print("=" * 70)
-    print("WHO IS ASKING? — COMMUNICATING AGENTS EXPERIMENT")
+    print("WHO IS ASKING? — EXPERIMENT PIPELINE")
     print("=" * 70)
 
     print()
@@ -461,7 +472,7 @@ def run_prototype(use_full_sample: bool = False, pilot_size: int | None = None):
     else:
         print("Loading five MMLU demo questions...")
         questions = load_demo_questions()
-        filename_prefix = "prototype_results"
+        filename_prefix = "demo_results"
 
     print(f"Loaded {len(questions)} questions.")
 
@@ -493,4 +504,4 @@ def run_prototype(use_full_sample: bool = False, pilot_size: int | None = None):
 if __name__ == "__main__":
     # PILOT RUN: first 20 questions from the fixed 300-question sample.
     # Change pilot_size to None for the real, full 300-question run.
-    run_prototype(use_full_sample=True, pilot_size=20)
+    run_experiment(use_full_sample=True, pilot_size=20)

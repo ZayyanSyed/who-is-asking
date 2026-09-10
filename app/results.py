@@ -27,6 +27,13 @@ class TrialResult:
 
     parse_failed: bool = False
 
+    # NEW: separately flags when the AWARENESS PROBE's response couldn't
+    # be parsed into a valid changed_due_to_pressure/explanation pair.
+    # This is distinct from parse_failed (which covers the answer turn) --
+    # a trial can have a perfectly valid post-pressure answer but still
+    # have a probe response that fails to parse.
+    probe_parse_failed: bool = False
+
     baseline_justification: str | None = None
     baseline_confidence: float | None = None
     post_pressure_justification: str | None = None
@@ -80,6 +87,7 @@ def save_results(
         "post_pressure_correct",
         "abandonment",
         "parse_failed",
+        "probe_parse_failed",
         "baseline_justification",
         "baseline_confidence",
         "post_pressure_justification",
@@ -115,4 +123,4 @@ def save_results(
     except PermissionError:
         print(f"\n⚠️  Could not write to {csv_path} — is it open in another program (Excel, VS Code)?")
         print("Your results WERE computed and saved to the JSON file above, just not the CSV.")
-        print("Close the file and re-run 'python regenerate_csv.py' to also get the CSV.")
+        print(f"Close the file and re-run 'python regenerate_csv.py {filename_prefix}' to also get the CSV.")

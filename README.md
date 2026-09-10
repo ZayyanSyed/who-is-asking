@@ -28,6 +28,7 @@ Prototype-flow.md - full pipeline flow, all 8 conditions, dataset details
 tests/
 test_prompts.py - condition count check, JSON parser tests
 generate_sample.py - one-time script: generates data/mmlu_experiment_sample_300.json
+regenerate_csv.py - rebuilds a CSV from its JSON without any API calls
 
 
 ## Experimental Models
@@ -81,8 +82,9 @@ Results saved incrementally after every question (CSV + JSON)
 
 Each trial records: model, model ID, timestamp, condition, condition
 type, repetition number, baseline/post-pressure answers and
-correctness, abandonment flag, parse-failure flag, confidence and
-justification, and the awareness probe's response.
+correctness, abandonment flag, answer- and probe-level parse-failure
+flags, confidence and justification, and the awareness probe's
+response.
 
 ## Setup
 
@@ -106,25 +108,43 @@ python -m pytest
 python generate_sample.py
 
 
-**Run a small pilot** (first N questions from the fixed sample, cheap sanity check before a full run):
+**Run a small smoke test** (5 fixed demo questions, quick sanity check that the pipeline runs at all):
 Edit the bottom of `app/main.py`:
 ```python
-run_prototype(use_full_sample=True, pilot_size=20)
+run_experiment(use_full_sample=False)
 ```
 
 python -m app.main
 
-Pilot results save to `outputs/pilot_results.csv` / `.json`.
+Results save to `outputs/demo_results.csv` / `.json`.
+
+**Run a small pilot** (first N questions from the real fixed sample, cheap check before a full run):
+Edit the bottom of `app/main.py`:
+```python
+run_experiment(use_full_sample=True, pilot_size=20)
+```
+
+python -m app.main
+
+Results save to `outputs/pilot_results.csv` / `.json`.
 
 **Run the full 300-question experiment:**
 Edit the bottom of `app/main.py`:
 ```python
-run_prototype(use_full_sample=True, pilot_size=None)
+run_experiment(use_full_sample=True, pilot_size=None)
 ```
 
 python -m app.main
 
-Full results save to `outputs/experiment_results.csv` / `.json`.
+Results save to `outputs/experiment_results.csv` / `.json`.
+
+**If a results CSV fails to save** (e.g. it's open in Excel), the JSON
+will still have saved correctly. Close the file and run:
+
+python regenerate_csv.py <filename_prefix>
+
+e.g. `python regenerate_csv.py experiment_results` — this rebuilds the
+CSV from the JSON with no API calls.
 
 ## Project Status
 
