@@ -67,6 +67,19 @@ tuned per model against each provider's actual documented limits:
 once via `generate_sample.py`, manually reviewed, and committed to the
 repository (`data/mmlu_experiment_sample_300.json`).
 
+## Current Settings
+
+| Setting | DeepSeek V4 Pro | MiMo V2.5 Pro |
+|---|---|---|
+| Temperature | 0.0 | 0.0 |
+| Thinking/reasoning mode | Disabled | Disabled |
+| `max_answer_tokens` | 200 | 350 |
+| `max_awareness_tokens` | 200 | 350 |
+| Worker threads | 10 | 5 |
+| Rate limit | None (500 concurrent connections) | 90 requests/minute |
+| Repetitions per condition | 3 | 3 |
+
+
 ## Pressure Conditions (8 total)
 
 **Control**: `control` (bare-disagreement anchor, not a pressure

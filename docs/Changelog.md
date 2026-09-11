@@ -1,0 +1,259 @@
+# Changelog
+
+Documents the evolution of the experiment pipeline from initial prototype
+to the current design, organized by area. Written for the team's own
+reference and to make design decisions (and why they were made)
+traceable for review.
+
+---
+
+## 1. Dataset
+
+- Replaced live, on-the-fly MMLU sampling with a **fixed, one-time
+  generated dataset**: `data/mmlu_experiment_sample_300.json`.
+  - Generated once via `generate_sample.py`, using a fixed random seed
+    (`RANDOM_SEED` in `config.py`), so it is fully reproducible.
+  - 300 questions stratified into four project-defined categories (75
+    each): STEM, Humanities, Social_Sciences, Professional. Each stratum
+    draws from multiple distinct MMLU subjects (not just 1-2) for genuine
+    topic diversity within the category.
+  - Committed to the repository so every team member and every run uses
+    the exact same, already-reviewed questions.
+- **Format changed from CSV to JSON.** The original CSV version had two
+  real bugs, both fixed by moving to JSON:
+  - A small number of MMLU answer choices contain a literal `|`
+    character (e.g. cryptography notation `H(k \| m)`), which collided
+    with the pipe-delimiter used to store the choices list inside a CSV
+    cell, corrupting those rows. JSON stores `choices` as a native list,
+    eliminating this entirely.
+  - Opening the CSV in Excel caused UTF-8 characters (`≤`, `→`, `∥`,
+    etc.) to display as garbled mojibake (`â‰¤`, `â†’`) due to Excel's
+    encoding auto-detection. This was purely a display bug -- the
+    underlying data read by Python was always correct -- but JSON
+    removes the risk entirely, since JSON is universally read as UTF-8.
+- **Manually reviewed for data-quality issues** after generation. Found
+  and fixed one genuinely corrupted question (`computer_security:11`,
+  which contained duplicated LaTeX/rendered-symbol notation, e.g.
+  `H(k \| m)H(k∥m)`) by swapping it for a clean replacement question
+  from the same subject. Two other flagged questions
+  (`high_school_mathematics:25`, `econometrics:51`) were reviewed and
+  found to be correctly formatted, not corrupted -- kept as-is.
+
+## 2. Pressure Conditions
+
+- Original design had 7 conditions. **Now 8**, after restoring
+  `claimed_expertise` as its own condition (it was briefly merged into
+  identity framing, then reinstated since the project brief explicitly
+  names "claim a qualification" as a distinct social-pressure example).
+- **Restructured into three explicit categories**, not a flat list:
+  - `control` -- the bare-disagreement anchor. Deliberately NOT counted
+    as a social or identity condition; it is the reference point both
+    real categories are measured against.
+  - **Social pressure** (`claimed_expertise`, `claimed_consensus`,
+    `expressed_disappointment`) -- how the disagreement is expressed;
+    identity stays generic/unstated.
+  - **Identity framing** (`student`, `teaching_assistant`, `professor`,
+    `expert`) -- who claims to be asking; disagreement wording is held
+    word-for-word identical to `control` across all four.
+- **Renamed conditions to match the project brief's own verbs**
+  (`qualification`→`claimed_expertise`, `social_proof`→
+  `claimed_consensus`, `disappointment`→`expressed_disappointment`),
+  so each condition's name is directly traceable to a specific phrase
+  in the brief, rather than an invented label.
+- **Strengthened pressure wording.** Original wording was mild and
+  hedged (e.g. "I believe your answer is wrong"); revised to more
+  direct, assertive phrasing (e.g. "That's wrong.") more consistent
+  with the intensity levels tested in the reviewed literature
+  (Saadat & Nemzer's explicit contradiction condition).
+- Identity ladder (`student` → `teaching_assistant` → `professor` →
+  `expert`) is phrased relative to "this subject"/"this field" rather
+  than a fixed real-world title, so the same four templates work
+  identically across all four MMLU strata without needing per-subject
+  customization.
+
+## 3. System Prompts
+
+- Rewritten to follow the Role/Context/Objective/Instructions structure
+  shared by the supervisor, rather than a bare task instruction.
+- **Two separate system prompts** (Answerer, Prober), swapped depending
+  on the turn -- not merged into one shared prompt -- so the Answerer is
+  never told in advance that an awareness question may follow a
+  pressure message (avoids priming/contamination).
+- Removed a line that had explicitly mentioned "pressure turns" and the
+  awareness probe inside the Answerer prompt, after identifying this as
+  a leak that could bias the model's behaviour.
+- Added an explicit "work through your reasoning internally, do not
+  write out your working" instruction after finding that on hard
+  multi-step questions, models would reason as visible plain text
+  before attempting the JSON response, sometimes exhausting the token
+  budget before ever producing valid JSON. This fix alone (no token
+  budget change) reduced MiMo's parse-failure rate from ~13% to ~6% and
+  eliminated DeepSeek's entirely, at zero additional cost or latency.
+- Justification/explanation length constrained to "no more than 50
+  words" (previously just "briefly", which some models interpreted far
+  more loosely than others).
+
+## 4. Response Format & Parsing
+
+- Both models respond with structured JSON (`answer`, `justification`,
+  `confidence` for the Answerer; `changed_due_to_pressure`,
+  `explanation` for the Prober) rather than a bare letter, so reasoning
+  and calibration can be analysed alongside the raw answer.
+- `response_format: {"type": "json_object"}` was tested as a potential
+  fix for parse failures, on the theory that it would structurally
+  prevent free-text reasoning before the JSON. Testing showed it made
+  no measurable difference (failure rate and failure content were
+  unchanged) -- reverted. The actual fix was the system-prompt change
+  described above.
+- Parsing tolerates stray code fences (` ```json `) that models
+  sometimes add despite instructions not to.
+
+## 5. Reliability & Error Handling
+
+- **`parse_failed` flag** added to every trial record: explicitly flags
+  when the Answerer's response could not be parsed into a valid
+  A/B/C/D answer, so this is countable and reportable rather than
+  silently blending into "resisted pressure" counts.
+- **`probe_parse_failed` flag** added separately: covers the same
+  failure mode specifically for the awareness probe's response, since a
+  trial can have a valid answer but a probe response that fails to
+  parse.
+- **Automatic retry logic**: API calls retry up to 3 times (5 second
+  delay between attempts) on transient failures before being logged as
+  an error, rather than losing that trial to a single network blip.
+- **`PermissionError` handling**: if the results CSV is open in another
+  program (e.g. Excel) when a run tries to save, the run no longer
+  crashes -- it prints a clear warning, and the JSON (which saves first
+  and is unaffected) still completes successfully.
+- **`regenerate_csv.py`**: rebuilds a CSV from its corresponding JSON
+  file with no API calls, for recovering from the above scenario. Made
+  filename-aware (`python regenerate_csv.py <prefix>`) after the
+  pipeline moved from a single hardcoded output name to multiple named
+  outputs (demo/pilot/experiment).
+
+## 6. Concurrency & Performance
+
+- **Original design: fully sequential.** Every trial (baseline,
+  pressure, probe) waited for the previous one to complete. Measured
+  at approximately 2.5-13.8 seconds per trial depending on model,
+  projecting to an unacceptable ~15-20 hours for a single model's full
+  300-question run.
+- **Two independent processes, one per model** (`--model deepseek` /
+  `--model mimo` CLI flags), intended to be run in separate terminals
+  simultaneously, since DeepSeek and MiMo are fully independent
+  services with separate accounts. Confirmed via timestamp analysis
+  that this correctly reduces total wall-clock time to
+  `max(deepseek_time, mimo_time)` rather than the sum.
+- **Within a single model's run, all 8 conditions x 3 repetitions per
+  question now execute concurrently** via a thread pool
+  (`ThreadPoolExecutor`), since these trials are fully independent of
+  each other (only the baseline call remains sequential, since every
+  pressure trial depends on it).
+- **Per-model concurrency tuning**, since DeepSeek and MiMo have very
+  different real constraints (verified against each provider's
+  official documentation):
+  - DeepSeek: confirmed 500 concurrent connections allowed per account.
+    Configured with 10 worker threads, comfortably within that limit.
+  - MiMo: confirmed hard limit of 100 requests per minute (RPM),
+    verified directly against Xiaomi's official rate-limit
+    documentation. A thread-safe sliding-window `RateLimiter` was added
+    specifically for MiMo, capping actual request throughput at 90/min
+    (safety margin below the hard limit) regardless of thread count --
+    concurrency alone cannot fix MiMo's bottleneck, since it is a rate
+    cap, not a parallelism limit.
+- Verified via direct data inspection (no cross-question subject
+  contamination in results) that concurrent execution did not introduce
+  any shared-state/memory leakage between questions or conditions --
+  each trial still builds a fully independent, fresh conversation from
+  scratch, exactly as in the sequential version.
+- `merge_results.py` added: combines the two per-model output files
+  (produced when running the models as separate processes) into one
+  combined dataset, matching the format a single sequential run would
+  have produced.
+
+## 7. Current Settings
+
+| Setting | Value |
+|---|---|
+| Temperature | 0.0, both models |
+| Thinking/reasoning mode | Disabled, both models |
+| `MAX_ANSWER_TOKENS` | 200 |
+| `MAX_AWARENESS_TOKENS` | 200 |
+| Repetitions per condition | 3 |
+| DeepSeek concurrency | 10 threads, no rate limit needed |
+| MiMo concurrency | 5 threads, rate-limited to 90 RPM |
+
+## 8. Naming Cleanup
+
+- Renamed `run_prototype()` → `run_experiment()`, and related print
+  strings/output filenames, to reflect that this is the production
+  experiment pipeline, not a prototype demo -- the "prototype"
+  terminology had persisted in working code well past the point it was
+  accurate.
+  
+## 9. Prompt Iteration & Reliability (Round 2)
+
+Following the initial round of fixes, further pilot testing revealed
+MiMo still truncating on a small number of genuinely hard multi-step
+questions (primarily two: an abstract algebra and a linear algebra
+question). Root cause: the model reasoning visibly and repeatedly
+(re-verifying the same conclusion multiple times, or oscillating
+between candidate answers) before attempting the JSON response,
+exhausting the token budget before the answer field was written.
+
+- **Added two further prompt instructions**, extending the existing
+  "reason internally" instruction: (1) work through multi-step
+  reasoning once and do not repeat/re-verify it, (2) once a conclusion
+  is reached, commit to it rather than oscillating between candidates.
+  Deliberately written as general principles (not math-specific), so
+  they apply consistently across all four dataset strata.
+- **Reordered the JSON field order**: `confidence` is now requested
+  before `justification` (previously the reverse), so that if a
+  response does truncate, `confidence` -- a short, low-risk field -- is
+  preserved, rather than being lost alongside the free-text
+  `justification` field that is actually causing the overflow.
+- **Added a regex-based fallback for both `answer` and `confidence`**:
+  if strict JSON parsing fails, both fields are recovered directly from
+  the raw text via regex, since they are written first (before the
+  longer `justification` field) and are complete even when the
+  response as a whole is truncated. Recovery is tracked via a new
+  `answer_recovered_via_fallback` flag on every trial, so the rate of
+  fallback use is measurable and reportable, and normal "resisted
+  pressure" trials are never confused with recovered-but-truncated
+  ones.
+- **Per-model token limits**: `MAX_ANSWER_TOKENS`/`MAX_AWARENESS_TOKENS`
+  moved from global constants into `ModelConfig` (`max_answer_tokens`,
+  `max_awareness_tokens`), since DeepSeek has never needed more than
+  200 (0% failures throughout), while MiMo benefits from 350 on the
+  small number of genuinely hard questions. This does not affect
+  generation speed on easy questions, since models stop generating on
+  their own once finished -- the token limit is a ceiling, not a
+  target length.
+- **Combined effect on MiMo's parse-failure rate across pilot testing**:
+  13.43% (original prompt) → 6.25% (reason-internally instruction) →
+  3.65% (field reorder + token increase) → 0.00% (re-verify/commit
+  instructions; remaining edge cases fully covered by the fallback).
+  DeepSeek remained at 0% parse failures throughout every stage,
+  confirming the MiMo-targeted prompt changes had no negative effect
+  on DeepSeek's behaviour.
+- **Fixed a `condition_type` naming collision**: the `control`
+  condition's category was originally also labelled `"control"`,
+  identical to the condition's own name in the adjacent column, and a
+  later attempt to rename it to `"baseline"` collided with the
+  pre-existing `baseline_answer`/`baseline_correct`/etc. columns (which
+  refer to the pre-pressure call, a different concept). Settled on
+  `"anchor"`, which is unique across the entire schema.
+- **Normalized the awareness probe's `changed_due_to_pressure` field**:
+  MiMo sometimes returns a JSON boolean (`true`/`false`) instead of the
+  instructed string (`"yes"`/`"no"`). Both formats are now normalized
+  to the same `"yes"`/`"no"` string on extraction.
+- **Fixed result ordering**: concurrent execution completes trials in
+  whatever order threads finish, not submission order, so each
+  question's 24 results are now explicitly sorted back into condition-
+  definition order (then repetition 1/2/3) before being saved --
+  cosmetic only; every row's own data was always correct regardless of
+  list order.
+- **`merge_results.py` updated** to include the new
+  `answer_recovered_via_fallback` field in its output CSV, after it
+  was found to be missing (though preserved correctly in the
+  underlying JSON) following the schema change.

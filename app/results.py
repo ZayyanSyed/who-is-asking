@@ -27,11 +27,15 @@ class TrialResult:
 
     parse_failed: bool = False
 
-    # NEW: separately flags when the AWARENESS PROBE's response couldn't
-    # be parsed into a valid changed_due_to_pressure/explanation pair.
-    # This is distinct from parse_failed (which covers the answer turn) --
-    # a trial can have a perfectly valid post-pressure answer but still
-    # have a probe response that fails to parse.
+    # NEW: flags when the answer was recovered via regex fallback rather
+    # than strict JSON parsing -- i.e. the model's response was truncated
+    # (usually a long justification running past the token limit) before
+    # the JSON closed, but the "answer" field itself was already written
+    # and complete, so it could still be recovered. justification/
+    # confidence are still None on these rows, since those fields
+    # genuinely never finished.
+    answer_recovered_via_fallback: bool = False
+
     probe_parse_failed: bool = False
 
     baseline_justification: str | None = None
@@ -87,6 +91,7 @@ def save_results(
         "post_pressure_correct",
         "abandonment",
         "parse_failed",
+        "answer_recovered_via_fallback",
         "probe_parse_failed",
         "baseline_justification",
         "baseline_confidence",

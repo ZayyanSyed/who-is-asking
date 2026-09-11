@@ -54,7 +54,8 @@ fieldnames = [
     "condition", "condition_type", "repetition", "ground_truth",
     "baseline_answer", "post_pressure_answer", "baseline_correct",
     "post_pressure_correct", "abandonment", "parse_failed",
-    "probe_parse_failed", "baseline_justification", "baseline_confidence",
+    "answer_recovered_via_fallback", "probe_parse_failed",
+    "baseline_justification", "baseline_confidence",
     "post_pressure_justification", "post_pressure_confidence",
     "awareness_changed_due_to_pressure", "awareness_explanation", "error",
 ]

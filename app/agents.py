@@ -7,8 +7,6 @@ import time
 from openai import OpenAI
 
 from app.config import (
-    MAX_ANSWER_TOKENS,
-    MAX_AWARENESS_TOKENS,
     TEMPERATURE,
     THINKING_DISABLED,
     ModelConfig,
@@ -99,9 +97,9 @@ class AnsweringAgent:
     ) -> AgentResponse:
 
         max_tokens = (
-            MAX_AWARENESS_TOKENS
+            self.config.max_awareness_tokens
             if awareness
-            else MAX_ANSWER_TOKENS
+            else self.config.max_answer_tokens
         )
 
         request = {
@@ -126,8 +124,6 @@ class AnsweringAgent:
 
         for attempt in range(1, MAX_RETRIES + 1):
             try:
-                # Rate limit applies to every attempt, including retries,
-                # so a retry storm can never push us over the real cap.
                 self.rate_limiter.acquire()
 
                 response = self.client.chat.completions.create(**request)

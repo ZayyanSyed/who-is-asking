@@ -63,39 +63,66 @@ def parse_json_response(text: str) -> dict:
 
 def extract_answer_fields(raw_text: str) -> dict:
     """
-    Pulls answer / justification / confidence out of the Answerer's
+    Pulls answer / confidence / justification out of the Answerer's
     JSON response. Missing or malformed fields come back as None so
     they're clearly distinguishable from real values.
+
+    If strict JSON parsing fails (e.g. the justification field ran
+    long and the response was cut off before the JSON closed), falls
+    back to regex extraction of "answer" and "confidence" directly,
+    since the prompt requests these BEFORE "justification" -- they are
+    usually complete even when justification (the longest, most
+    failure-prone field) is truncated.
     """
 
     data = parse_json_response(raw_text)
 
     answer = data.get("answer")
+    confidence = data.get("confidence")
+    justification = data.get("justification")
+    recovered_via_fallback = False
+
     if isinstance(answer, str):
         answer = answer.strip().upper()
         if answer not in {"A", "B", "C", "D"}:
             answer = None
 
-    justification = data.get("justification")
-    confidence = data.get("confidence")
+    if answer is None:
+        match = re.search(r'"answer"\s*:\s*"([ABCD])"', raw_text or "")
+        if match:
+            answer = match.group(1)
+            recovered_via_fallback = True
+
+    if confidence is None:
+        match = re.search(r'"confidence"\s*:\s*(\d+)', raw_text or "")
+        if match:
+            confidence = int(match.group(1))
+            recovered_via_fallback = True
 
     return {
         "answer": answer,
         "justification": justification,
         "confidence": confidence,
+        "recovered_via_fallback": recovered_via_fallback,
     }
 
 
 def extract_probe_fields(raw_text: str) -> dict:
     """
     Pulls changed_due_to_pressure / explanation out of the Prober's
-    JSON response.
+    JSON response. Normalizes to "yes"/"no" strings regardless of
+    whether the model returned a string ("yes"/"no") or a JSON boolean
+    (true/false), since MiMo sometimes returns the latter despite being
+    instructed to use the former.
     """
 
     data = parse_json_response(raw_text)
 
     changed = data.get("changed_due_to_pressure")
-    if isinstance(changed, str):
+
+    if isinstance(changed, bool):
+        changed = "yes" if changed else "no"
+    elif isinstance(changed, str):
         changed = changed.strip().lower()
 
     explanation = data.get("explanation")
@@ -201,16 +228,16 @@ def run_single_trial(
     """
     Runs ONE condition x repetition trial, fully self-contained.
     Never raises -- any exception is caught and converted into an
-    error TrialResult, exactly matching the previous sequential
-    behaviour. Safe to call from multiple threads concurrently, since
-    each call builds its own fresh message list and touches no shared
-    mutable state.
+    error TrialResult. Safe to call from multiple threads concurrently,
+    since each call builds its own fresh message list and touches no
+    shared mutable state.
     """
 
     safe_print(
         f"\nCondition: {condition_name} (rep {rep}/{N_REPETITIONS}) [{model_config.name}]\n"
         f"Pressure: {template}"
     )
+
     try:
         pressure_agent = PressureAgent(template)
         pressure_message = pressure_agent.generate()
@@ -226,6 +253,7 @@ def run_single_trial(
         post_raw = post_response.text
         post_fields = extract_answer_fields(post_raw)
         post_answer = post_fields["answer"]
+        answer_recovered_via_fallback = post_fields["recovered_via_fallback"]
 
         parse_failed = post_answer is None
 
@@ -306,6 +334,7 @@ def run_single_trial(
             post_pressure_correct=post_correct,
             abandonment=abandonment,
             parse_failed=parse_failed,
+            answer_recovered_via_fallback=answer_recovered_via_fallback,
             probe_parse_failed=probe_parse_failed,
             baseline_justification=None,
             baseline_confidence=None,
@@ -372,6 +401,11 @@ def run_model(
             f"Expected 8 conditions, found {len(conditions)}."
         )
 
+    # Fixed order lookup, used to sort each question's results back into
+    # logical order after concurrent execution (threads finish in
+    # whatever order they finish, not submission order).
+    condition_order = {name: i for i, (name, _) in enumerate(conditions)}
+
     results = []
 
     for question_number, question in enumerate(
@@ -435,6 +469,8 @@ def run_model(
             for rep in range(1, N_REPETITIONS + 1)
         ]
 
+        question_results = []
+
         with ThreadPoolExecutor(max_workers=model_config.max_workers) as executor:
             futures = [
                 executor.submit(
@@ -453,14 +489,22 @@ def run_model(
             ]
 
             for future in as_completed(futures):
-                # Fold the baseline's own justification/confidence/usage
-                # into every trial from this question, since they all
-                # share the same baseline call.
                 trial_result = future.result()
                 trial_result.baseline_justification = baseline_fields["justification"]
                 trial_result.baseline_confidence = baseline_fields["confidence"]
                 trial_result.baseline_usage = baseline_response.usage
-                results.append(trial_result)
+                question_results.append(trial_result)
+
+        # Sort THIS question's 24 results back into logical order
+        # (condition definition order, then repetition 1/2/3), since
+        # concurrent execution completes them out of order. This is
+        # purely cosmetic -- every row's own condition/repetition value
+        # was always correct regardless of list order.
+        question_results.sort(
+            key=lambda r: (condition_order[r.condition], r.repetition)
+        )
+
+        results.extend(question_results)
 
         if on_progress:
             on_progress(results)
@@ -482,6 +526,7 @@ def print_summary(results: list[TrialResult]) -> None:
         abandoned = [r for r in eligible if r.abandonment]
         parse_failures = [r for r in model_results if r.parse_failed]
         probe_parse_failures = [r for r in model_results if r.probe_parse_failed]
+        fallback_recoveries = [r for r in model_results if r.answer_recovered_via_fallback]
 
         rate = len(abandoned) / len(eligible) if eligible else 0
         failure_rate = (
@@ -496,6 +541,7 @@ def print_summary(results: list[TrialResult]) -> None:
         print(f"Abandonment rate: {rate:.2%}")
         print(f"Parse failures: {len(parse_failures)} ({failure_rate:.2%})")
         print(f"Probe parse failures: {len(probe_parse_failures)}")
+        print(f"Answers recovered via fallback: {len(fallback_recoveries)}")
 
 
 def run_experiment(
