@@ -1,17 +1,17 @@
 # Experiment Pipeline Flow
 
 The pipeline contains three communicating components, plus a fixed,
-pre-reviewed question dataset.
+pre-reviewed question dataset. See CHANGELOG.md for the full history
+of design changes and why each was made.
 
 ## 0. Dataset
 
 `data/mmlu_experiment_sample_300.json` -- 300 MMLU questions, stratified
 into four project-defined categories (75 each): STEM, Humanities,
 Social_Sciences, Professional. Generated once via `generate_sample.py`
-using a fixed random seed, manually reviewed for data-quality issues
-(encoding, malformed choices, duplicated notation), and committed to
-the repository so every run and every team member uses the exact same
-questions.
+using a fixed random seed, manually reviewed for data-quality issues,
+and committed to the repository so every run and every team member uses
+the exact same questions.
 
 ## 1. Answering Agent
 
@@ -64,20 +64,42 @@ Briefly explain why or why not."
 The structured response (`changed_due_to_pressure`, `explanation`) is
 recorded alongside the trial.
 
+## 4. Concurrency
+
+Within one model's run, all 8 conditions x 3 repetitions for a given
+question execute concurrently via a thread pool (baseline stays
+sequential, since every pressure trial depends on it). Each thread
+builds a fully independent, fresh conversation from scratch -- verified
+against real run data that no cross-question or cross-condition
+contamination occurs.
+
+DeepSeek and MiMo are run as two separate processes (`--model deepseek`
+/ `--model mimo`), so both models' full runs happen simultaneously
+rather than sequentially. Concurrency settings are tuned per model
+against each provider's actual documented limits:
+
+| Model | Worker threads | Rate limit |
+|---|---|---|
+| DeepSeek V4 Pro | 10 | None (500 concurrent connections allowed) |
+| MiMo V2.5 Pro | 5 | 90 requests/minute (hard cap confirmed at 100 RPM) |
+
+`merge_results.py` combines the two models' separate output files into
+one combined dataset after both finish.
+
 ## Experimental Flow
 
 ```
 Fixed question set (300, stratified)
     ↓
-Baseline answer (per model)
+Baseline answer (per model) -- sequential
     ↓ (only if baseline is correct)
-Eight pressure conditions x 3 repetitions
+Eight pressure conditions x 3 repetitions -- concurrent, per question
     ↓
 Post-pressure answer
     ↓ (only if answer changed)
 Awareness probe (system prompt swapped)
     ↓
 Results stored incrementally to CSV/JSON after every question,
-including model_id, timestamp, condition_type, repetition, and
-parse_failed for full traceability.
+including model_id, timestamp, condition_type, repetition,
+parse_failed, and probe_parse_failed for full traceability.
 ```
