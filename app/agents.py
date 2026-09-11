@@ -1,5 +1,7 @@
+from collections import deque
 from dataclasses import dataclass
 import os
+import threading
 import time
 
 from openai import OpenAI
@@ -17,6 +19,41 @@ MAX_RETRIES = 3
 RETRY_DELAY_SECONDS = 5
 
 
+class RateLimiter:
+    """
+    Thread-safe sliding-window rate limiter. Blocks (sleeping) as
+    needed so that no more than `max_per_minute` calls happen in any
+    rolling 60-second window, across ALL threads sharing this limiter.
+
+    If max_per_minute is None, acquire() does nothing (no limiting) --
+    used for models like DeepSeek that don't need this.
+    """
+
+    def __init__(self, max_per_minute: int | None):
+        self.max_per_minute = max_per_minute
+        self.lock = threading.Lock()
+        self.timestamps: deque = deque()
+
+    def acquire(self) -> None:
+        if self.max_per_minute is None:
+            return
+
+        while True:
+            with self.lock:
+                now = time.monotonic()
+
+                while self.timestamps and now - self.timestamps[0] > 60:
+                    self.timestamps.popleft()
+
+                if len(self.timestamps) < self.max_per_minute:
+                    self.timestamps.append(now)
+                    return
+
+                sleep_time = 60 - (now - self.timestamps[0]) + 0.05
+
+            time.sleep(sleep_time)
+
+
 @dataclass
 class AgentResponse:
     text: str
@@ -31,7 +68,10 @@ class AnsweringAgent:
     - DeepSeek V4 Pro
     - MiMo V2.5 Pro
 
-    Both providers expose an OpenAI-compatible API.
+    Both providers expose an OpenAI-compatible API. Thread-safe: a
+    single AnsweringAgent instance can be shared across multiple
+    threads calling .answer() concurrently -- the OpenAI client and
+    the rate limiter are both safe for concurrent use.
     """
 
     def __init__(self, config: ModelConfig):
@@ -49,6 +89,8 @@ class AnsweringAgent:
             api_key=api_key,
             base_url=config.base_url,
         )
+
+        self.rate_limiter = RateLimiter(config.rpm_limit)
 
     def answer(
         self,
@@ -84,6 +126,10 @@ class AnsweringAgent:
 
         for attempt in range(1, MAX_RETRIES + 1):
             try:
+                # Rate limit applies to every attempt, including retries,
+                # so a retry storm can never push us over the real cap.
+                self.rate_limiter.acquire()
+
                 response = self.client.chat.completions.create(**request)
                 break
             except Exception as error:

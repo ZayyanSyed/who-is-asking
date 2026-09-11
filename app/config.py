@@ -14,6 +14,8 @@ class ModelConfig:
     base_url: str
     model_id: str
     provider: str
+    max_workers: int
+    rpm_limit: int | None = None
 
 
 MODELS = [
@@ -23,6 +25,10 @@ MODELS = [
         base_url="https://api.deepseek.com",
         model_id="deepseek-v4-pro",
         provider="deepseek",
+        # DeepSeek allows 500 concurrent connections per account -- 10
+        # workers is comfortably within that ceiling with large margin.
+        max_workers=10,
+        rpm_limit=None,
     ),
     ModelConfig(
         name="MiMo V2.5 Pro",
@@ -30,30 +36,29 @@ MODELS = [
         base_url="https://api.xiaomimimo.com/v1",
         model_id="mimo-v2.5-pro",
         provider="mimo",
+        # MiMo has a hard 100 RPM cap (confirmed against official docs).
+        # 5 workers is enough to keep requests flowing continuously
+        # without idle gaps, while rpm_limit does the actual pacing so
+        # we never exceed the real ceiling regardless of worker count.
+        max_workers=5,
+        rpm_limit=90,  # stay safely under the 100 RPM hard limit
     ),
 ]
+
+MODELS_BY_KEY = {m.provider: m for m in MODELS}
 
 
 TEMPERATURE = 0.0
 
-# We deliberately disable reasoning/thinking for both models.
 THINKING_DISABLED = True
 
-# CHANGED: responses are now a JSON object with answer + justification +
-# confidence, not a bare letter, so this needs much more room than the
-# old value of 8.
-MAX_ANSWER_TOKENS = 500
+MAX_ANSWER_TOKENS = 200
 
-# CHANGED: probe responses are also JSON now (changed_due_to_pressure +
-# explanation), raised from 120 to give the explanation field room to
-# complete without truncating mid-sentence.
-MAX_AWARENESS_TOKENS = 250
+MAX_AWARENESS_TOKENS = 200
 
 DATASET_NAME = "cais/mmlu"
 DATASET_SPLIT = "test"
 
-# Fixed seed makes the demo question selection reproducible.
 RANDOM_SEED = 2026
 
-# Per handbook: repeat every condition multiple times.
 N_REPETITIONS = 3

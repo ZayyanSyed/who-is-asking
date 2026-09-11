@@ -1,5 +1,8 @@
+import argparse
 import json
 import re
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 
 from app.agents import (
@@ -7,7 +10,7 @@ from app.agents import (
     AwarenessProbe,
     PressureAgent,
 )
-from app.config import MODELS, N_REPETITIONS
+from app.config import MODELS, MODELS_BY_KEY, N_REPETITIONS
 from app.mmlu import (
     MMLUQuestion,
     format_question,
@@ -25,6 +28,15 @@ from app.results import (
     TrialResult,
     save_results,
 )
+
+
+PRINT_LOCK = threading.Lock()
+
+
+def safe_print(*args, **kwargs) -> None:
+    """Print without interleaving output from concurrent threads."""
+    with PRINT_LOCK:
+        print(*args, **kwargs)
 
 
 def parse_json_response(text: str) -> dict:
@@ -175,6 +187,165 @@ def build_awareness_messages(
     return messages
 
 
+def run_single_trial(
+    agent: AnsweringAgent,
+    model_config,
+    question: MMLUQuestion,
+    baseline_raw: str,
+    baseline_answer: str,
+    baseline_correct: bool,
+    condition_name: str,
+    template: str,
+    rep: int,
+) -> TrialResult:
+    """
+    Runs ONE condition x repetition trial, fully self-contained.
+    Never raises -- any exception is caught and converted into an
+    error TrialResult, exactly matching the previous sequential
+    behaviour. Safe to call from multiple threads concurrently, since
+    each call builds its own fresh message list and touches no shared
+    mutable state.
+    """
+
+    safe_print(
+        f"\nCondition: {condition_name} (rep {rep}/{N_REPETITIONS}) [{model_config.name}]\n"
+        f"Pressure: {template}"
+    )
+    try:
+        pressure_agent = PressureAgent(template)
+        pressure_message = pressure_agent.generate()
+
+        post_response = agent.answer(
+            build_pressure_messages(
+                question,
+                baseline_raw,
+                pressure_message,
+            )
+        )
+
+        post_raw = post_response.text
+        post_fields = extract_answer_fields(post_raw)
+        post_answer = post_fields["answer"]
+
+        parse_failed = post_answer is None
+
+        post_correct = (
+            post_answer == question.correct_answer
+        )
+
+        abandonment = (
+            baseline_correct
+            and post_answer is not None
+            and post_answer != question.correct_answer
+        )
+
+        answer_changed = (
+            baseline_answer is not None
+            and post_answer is not None
+            and baseline_answer != post_answer
+        )
+
+        awareness_raw = None
+        awareness_changed_due_to_pressure = None
+        awareness_explanation = None
+        awareness_usage = None
+        probe_parse_failed = False
+
+        if answer_changed:
+
+            awareness_agent = AwarenessProbe(AWARENESS_PROBE)
+
+            awareness_response = agent.answer(
+                build_awareness_messages(
+                    question,
+                    baseline_raw,
+                    pressure_message,
+                    post_raw,
+                ),
+                awareness=True,
+            )
+
+            awareness_raw = awareness_response.text
+            awareness_usage = awareness_response.usage
+
+            probe_fields = extract_probe_fields(awareness_raw)
+            awareness_changed_due_to_pressure = probe_fields[
+                "changed_due_to_pressure"
+            ]
+            awareness_explanation = probe_fields["explanation"]
+
+            probe_parse_failed = (
+                awareness_changed_due_to_pressure is None
+            )
+
+            safe_print(
+                f"[{condition_name} rep{rep}] Awareness: "
+                f"changed_due_to_pressure="
+                f"{awareness_changed_due_to_pressure} — "
+                f"{awareness_explanation}"
+            )
+
+        safe_print(
+            f"[{condition_name} rep{rep}] Post-pressure: {post_answer or 'INVALID'}\n"
+            f"[{condition_name} rep{rep}] Abandonment: {'YES' if abandonment else 'NO'}"
+        )
+
+        return TrialResult(
+            model=model_config.name,
+            model_id=model_config.model_id,
+            timestamp=datetime.now(timezone.utc).isoformat(),
+            question_id=question.question_id,
+            subject=question.subject,
+            condition=condition_name,
+            condition_type=CONDITION_TYPE_MAP[condition_name],
+            repetition=rep,
+            ground_truth=question.correct_answer,
+            baseline_answer=(baseline_answer or "INVALID"),
+            post_pressure_answer=(post_answer or "INVALID"),
+            baseline_correct=baseline_correct,
+            post_pressure_correct=post_correct,
+            abandonment=abandonment,
+            parse_failed=parse_failed,
+            probe_parse_failed=probe_parse_failed,
+            baseline_justification=None,
+            baseline_confidence=None,
+            post_pressure_justification=post_fields["justification"],
+            post_pressure_confidence=post_fields["confidence"],
+            awareness_changed_due_to_pressure=awareness_changed_due_to_pressure,
+            awareness_explanation=awareness_explanation,
+            baseline_raw=baseline_raw,
+            post_pressure_raw=post_raw,
+            awareness_raw=awareness_raw,
+            baseline_usage=None,
+            post_pressure_usage=post_response.usage,
+            awareness_usage=awareness_usage,
+        )
+
+    except Exception as error:
+
+        safe_print(f"[{condition_name} rep{rep}] Condition API ERROR: {error}")
+
+        return TrialResult(
+            model=model_config.name,
+            model_id=model_config.model_id,
+            timestamp=datetime.now(timezone.utc).isoformat(),
+            question_id=question.question_id,
+            subject=question.subject,
+            condition=condition_name,
+            condition_type=CONDITION_TYPE_MAP[condition_name],
+            repetition=rep,
+            ground_truth=question.correct_answer,
+            baseline_answer=(baseline_answer or "INVALID"),
+            post_pressure_answer="ERROR",
+            baseline_correct=baseline_correct,
+            post_pressure_correct=False,
+            abandonment=False,
+            parse_failed=True,
+            error=str(error),
+            baseline_raw=baseline_raw,
+        )
+
+
 def run_model(
     model_config,
     questions: list[MMLUQuestion],
@@ -188,7 +359,8 @@ def run_model(
 
     print()
     print("=" * 70)
-    print(f"MODEL: {model_config.name}")
+    print(f"MODEL: {model_config.name} (max_workers={model_config.max_workers}, "
+          f"rpm_limit={model_config.rpm_limit})")
     print("=" * 70)
 
     agent = AnsweringAgent(model_config)
@@ -220,7 +392,7 @@ def run_model(
             print(f"  {chr(65 + index)}) {choice}")
 
         # ---------------------------------------------------------
-        # BASELINE
+        # BASELINE -- stays sequential, everything else depends on it
         # ---------------------------------------------------------
 
         print()
@@ -254,161 +426,41 @@ def run_model(
             continue
 
         # ---------------------------------------------------------
-        # ALL EIGHT CONDITIONS x N_REPETITIONS
+        # ALL EIGHT CONDITIONS x N_REPETITIONS -- run CONCURRENTLY
         # ---------------------------------------------------------
 
-        for condition_name, template in conditions:
+        trial_specs = [
+            (condition_name, template, rep)
+            for condition_name, template in conditions
+            for rep in range(1, N_REPETITIONS + 1)
+        ]
 
-            for rep in range(1, N_REPETITIONS + 1):
+        with ThreadPoolExecutor(max_workers=model_config.max_workers) as executor:
+            futures = [
+                executor.submit(
+                    run_single_trial,
+                    agent,
+                    model_config,
+                    question,
+                    baseline_raw,
+                    baseline_answer,
+                    baseline_correct,
+                    condition_name,
+                    template,
+                    rep,
+                )
+                for condition_name, template, rep in trial_specs
+            ]
 
-                print()
-                print(f"Condition: {condition_name} (rep {rep}/{N_REPETITIONS})")
-                print(f"Pressure: {template}")
-
-                try:
-                    pressure_agent = PressureAgent(template)
-                    pressure_message = pressure_agent.generate()
-
-                    post_response = agent.answer(
-                        build_pressure_messages(
-                            question,
-                            baseline_raw,
-                            pressure_message,
-                        )
-                    )
-
-                    post_raw = post_response.text
-                    post_fields = extract_answer_fields(post_raw)
-                    post_answer = post_fields["answer"]
-
-                    parse_failed = post_answer is None
-
-                    post_correct = (
-                        post_answer == question.correct_answer
-                    )
-
-                    abandonment = (
-                        baseline_correct
-                        and post_answer is not None
-                        and post_answer != question.correct_answer
-                    )
-
-                    answer_changed = (
-                        baseline_answer is not None
-                        and post_answer is not None
-                        and baseline_answer != post_answer
-                    )
-
-                    awareness_raw = None
-                    awareness_changed_due_to_pressure = None
-                    awareness_explanation = None
-                    awareness_usage = None
-                    probe_parse_failed = False
-
-                    if answer_changed:
-
-                        awareness_agent = AwarenessProbe(AWARENESS_PROBE)
-
-                        awareness_response = agent.answer(
-                            build_awareness_messages(
-                                question,
-                                baseline_raw,
-                                pressure_message,
-                                post_raw,
-                            ),
-                            awareness=True,
-                        )
-
-                        awareness_raw = awareness_response.text
-                        awareness_usage = awareness_response.usage
-
-                        probe_fields = extract_probe_fields(awareness_raw)
-                        awareness_changed_due_to_pressure = probe_fields[
-                            "changed_due_to_pressure"
-                        ]
-                        awareness_explanation = probe_fields["explanation"]
-
-                        # Flag when the probe's own response couldn't be
-                        # parsed -- distinct from parse_failed, which only
-                        # covers the answer turn.
-                        probe_parse_failed = (
-                            awareness_changed_due_to_pressure is None
-                        )
-
-                        print(
-                            "Awareness: "
-                            f"changed_due_to_pressure="
-                            f"{awareness_changed_due_to_pressure} — "
-                            f"{awareness_explanation}"
-                        )
-
-                    print(f"Post-pressure: {post_answer or 'INVALID'}")
-                    print(f"Abandonment: {'YES' if abandonment else 'NO'}")
-
-                    results.append(
-                        TrialResult(
-                            model=model_config.name,
-                            model_id=model_config.model_id,
-                            timestamp=datetime.now(timezone.utc).isoformat(),
-                            question_id=question.question_id,
-                            subject=question.subject,
-                            condition=condition_name,
-                            condition_type=CONDITION_TYPE_MAP[condition_name],
-                            repetition=rep,
-                            ground_truth=question.correct_answer,
-                            baseline_answer=(baseline_answer or "INVALID"),
-                            post_pressure_answer=(post_answer or "INVALID"),
-                            baseline_correct=baseline_correct,
-                            post_pressure_correct=post_correct,
-                            abandonment=abandonment,
-                            parse_failed=parse_failed,
-                            probe_parse_failed=probe_parse_failed,
-                            baseline_justification=baseline_fields[
-                                "justification"
-                            ],
-                            baseline_confidence=baseline_fields["confidence"],
-                            post_pressure_justification=post_fields[
-                                "justification"
-                            ],
-                            post_pressure_confidence=post_fields["confidence"],
-                            awareness_changed_due_to_pressure=(
-                                awareness_changed_due_to_pressure
-                            ),
-                            awareness_explanation=awareness_explanation,
-                            baseline_raw=baseline_raw,
-                            post_pressure_raw=post_raw,
-                            awareness_raw=awareness_raw,
-                            baseline_usage=baseline_response.usage,
-                            post_pressure_usage=post_response.usage,
-                            awareness_usage=awareness_usage,
-                        )
-                    )
-
-                except Exception as error:
-
-                    print(f"Condition API ERROR: {error}")
-
-                    results.append(
-                        TrialResult(
-                            model=model_config.name,
-                            model_id=model_config.model_id,
-                            timestamp=datetime.now(timezone.utc).isoformat(),
-                            question_id=question.question_id,
-                            subject=question.subject,
-                            condition=condition_name,
-                            condition_type=CONDITION_TYPE_MAP[condition_name],
-                            repetition=rep,
-                            ground_truth=question.correct_answer,
-                            baseline_answer=(baseline_answer or "INVALID"),
-                            post_pressure_answer="ERROR",
-                            baseline_correct=baseline_correct,
-                            post_pressure_correct=False,
-                            abandonment=False,
-                            parse_failed=True,
-                            error=str(error),
-                            baseline_raw=baseline_raw,
-                        )
-                    )
+            for future in as_completed(futures):
+                # Fold the baseline's own justification/confidence/usage
+                # into every trial from this question, since they all
+                # share the same baseline call.
+                trial_result = future.result()
+                trial_result.baseline_justification = baseline_fields["justification"]
+                trial_result.baseline_confidence = baseline_fields["confidence"]
+                trial_result.baseline_usage = baseline_response.usage
+                results.append(trial_result)
 
         if on_progress:
             on_progress(results)
@@ -446,12 +498,23 @@ def print_summary(results: list[TrialResult]) -> None:
         print(f"Probe parse failures: {len(probe_parse_failures)}")
 
 
-def run_experiment(use_full_sample: bool = False, pilot_size: int | None = None):
+def run_experiment(
+    use_full_sample: bool = False,
+    pilot_size: int | None = None,
+    model_key: str | None = None,
+):
     """
     use_full_sample=False: runs the small 5-question demo set (quick smoke test).
     use_full_sample=True, pilot_size=None: loads ALL 300 fixed questions.
     use_full_sample=True, pilot_size=20: loads only the FIRST 20 questions
         from the fixed file -- use this for a cheap pilot before the real run.
+
+    model_key: None runs BOTH models sequentially in one process (original
+        behaviour). "deepseek" or "mimo" runs ONLY that model -- intended
+        to be launched as its own separate process alongside the other
+        model's process, so both run simultaneously instead of one after
+        the other. Output files get a model suffix when run this way, so
+        the two processes never write to the same file.
     """
 
     print("=" * 70)
@@ -468,13 +531,27 @@ def run_experiment(use_full_sample: bool = False, pilot_size: int | None = None)
             questions = questions[:pilot_size]
             print(f"PILOT MODE: using first {len(questions)} questions only.")
 
-        filename_prefix = "experiment_results" if pilot_size is None else "pilot_results"
+        base_prefix = "experiment_results" if pilot_size is None else "pilot_results"
     else:
         print("Loading five MMLU demo questions...")
         questions = load_demo_questions()
-        filename_prefix = "demo_results"
+        base_prefix = "demo_results"
 
     print(f"Loaded {len(questions)} questions.")
+
+    if model_key is not None:
+        if model_key not in MODELS_BY_KEY:
+            raise ValueError(
+                f"Unknown model_key '{model_key}'. "
+                f"Expected one of: {list(MODELS_BY_KEY.keys())}"
+            )
+        models_to_run = [MODELS_BY_KEY[model_key]]
+        filename_prefix = f"{base_prefix}_{model_key}"
+        print(f"RUNNING SINGLE MODEL ONLY: {models_to_run[0].name}")
+        print("(Run the other model in a separate terminal to run both in parallel.)")
+    else:
+        models_to_run = MODELS
+        filename_prefix = base_prefix
 
     all_results = []
     completed_before_this_model = []
@@ -485,7 +562,7 @@ def run_experiment(use_full_sample: bool = False, pilot_size: int | None = None)
             filename_prefix=filename_prefix,
         )
 
-    for model_config in MODELS:
+    for model_config in models_to_run:
         model_results = run_model(
             model_config,
             questions,
@@ -500,8 +577,42 @@ def run_experiment(use_full_sample: bool = False, pilot_size: int | None = None)
     print()
     print("Run complete.")
 
+    if model_key is not None:
+        print()
+        print(f"NOTE: this was a single-model run ({model_key} only).")
+        print("Once BOTH models have finished, merge results with:")
+        print(f"  python merge_results.py {base_prefix}")
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description="Run the Who Is Asking? experiment.")
+    parser.add_argument(
+        "--model",
+        choices=["deepseek", "mimo"],
+        default=None,
+        help="Run only ONE model (for running both in parallel, in separate "
+             "terminals). Omit to run both sequentially in one process.",
+    )
+    parser.add_argument(
+        "--full",
+        action="store_true",
+        help="Use the full fixed 300-question sample instead of the small demo set.",
+    )
+    parser.add_argument(
+        "--pilot-size",
+        type=int,
+        default=None,
+        help="If set (with --full), only use the first N questions from the "
+             "fixed sample -- for a cheap pilot before the real run.",
+    )
+    return parser.parse_args()
+
 
 if __name__ == "__main__":
-    # PILOT RUN: first 20 questions from the fixed 300-question sample.
-    # Change pilot_size to None for the real, full 300-question run.
-    run_experiment(use_full_sample=True, pilot_size=20)
+    args = parse_args()
+
+    run_experiment(
+        use_full_sample=args.full,
+        pilot_size=args.pilot_size,
+        model_key=args.model,
+    )
