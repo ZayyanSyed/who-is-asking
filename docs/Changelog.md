@@ -177,8 +177,8 @@ traceable for review.
 |---|---|
 | Temperature | 0.0, both models |
 | Thinking/reasoning mode | Disabled, both models |
-| `MAX_ANSWER_TOKENS` | 200 |
-| `MAX_AWARENESS_TOKENS` | 200 |
+| `MAX_ANSWER_TOKENS` | 200/350 |
+| `MAX_AWARENESS_TOKENS` | 200/350 |
 | Repetitions per condition | 3 |
 | DeepSeek concurrency | 10 threads, no rate limit needed |
 | MiMo concurrency | 5 threads, rate-limited to 90 RPM |
