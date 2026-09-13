@@ -257,3 +257,38 @@ exhausting the token budget before the answer field was written.
   `answer_recovered_via_fallback` field in its output CSV, after it
   was found to be missing (though preserved correctly in the
   underlying JSON) following the schema change.
+
+## 10. Dataset Category Correction
+
+A manual review of the `STRATA` dictionary against Hendrycks et al.'s
+(2021) own published categorization code (`categories.py`,
+https://github.com/hendrycks/test) found two subject misclassifications
+and two missing subjects in the original hand-derived mapping:
+
+- `professional_law` was classified as "Professional"; officially it
+  falls under "law" -> Humanities.
+- `professional_psychology` was classified as "Professional"; officially
+  it falls under "psychology" -> Social Sciences.
+- `global_facts` and `miscellaneous` (both officially "other" -> our
+  "Professional" category) were missing from the dataset entirely.
+
+**Fix**: `STRATA` was rebuilt as a direct, two-level port of Hendrycks et
+al.'s own structure -- a `SUBCATEGORIES` dict (subject -> subcategory,
+copied verbatim from their `categories.py`) composed with a
+`SUBCATEGORY_TO_BROAD` dict (subcategory -> broad category), rather than
+a single hand-typed subject -> broad-category dictionary. This makes the
+mapping directly auditable against the primary source and eliminates the
+class of transcription error that caused the original two
+misclassifications.
+
+Our "Professional" category is an explicit, documented renaming of
+Hendrycks et al.'s official "Other (business, health, misc.)" category,
+chosen for readability in reporting; the subject membership is otherwise
+identical to the official categorization.
+
+Corrected subject counts: STEM 18, Humanities 13, Social_Sciences 12,
+Professional 14 (57 total, matching the original MMLU paper). The fixed
+300-question dataset was regenerated from the corrected `STRATA` (same
+random seed, so the sampling procedure itself is unchanged) and
+re-verified for data-quality issues (encoding, choice-count integrity,
+duplicates) using the same process as the original dataset review.
