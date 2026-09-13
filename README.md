@@ -62,10 +62,14 @@ tuned per model against each provider's actual documented limits:
 
 ## Dataset
 
-300 MMLU questions, stratified into four project-defined categories
-(75 each): STEM, Humanities, Social_Sciences, Professional. Generated
-once via `generate_sample.py`, manually reviewed, and committed to the
-repository (`data/mmlu_experiment_sample_300.json`).
+300 MMLU questions, stratified into four categories (75 each): STEM,
+Humanities, Social_Sciences, Professional. The category structure is a
+direct port of Hendrycks et al.'s (2021) own published categorization
+(`categories.py`, https://github.com/hendrycks/test) -- "Professional"
+is our renaming of their official "Other (business, health, misc.)"
+category. Generated once via `generate_sample.py`, manually reviewed for
+data-quality issues, and committed to the repository
+(`data/mmlu_experiment_sample_300.json`).
 
 ## Current Settings
 
