@@ -96,10 +96,16 @@ Baseline answer (per model) -- sequential
 Eight pressure conditions x 3 repetitions -- concurrent, per question
     ↓
 Post-pressure answer
+    ↓ (if answer/confidence missing due to truncation)
+Regex fallback recovers answer + confidence
+    ↓ (if justification still missing after fallback)
+One targeted repair call recovers justification
     ↓ (only if answer changed)
 Awareness probe (system prompt swapped)
+    ↓ (heuristic check on the probe response)
+Self-report mismatch detection (flags for manual review)
     ↓
-Results stored incrementally to CSV/JSON after every question,
-including model_id, timestamp, condition_type, repetition,
-parse_failed, and probe_parse_failed for full traceability.
+Results stored incrementally to CSV/JSON after every question, plus a
+plain-text summary file, with full reliability-flag tracking for
+traceability. See docs/results-columns.md for column definitions.
 ```

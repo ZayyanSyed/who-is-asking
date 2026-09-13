@@ -73,8 +73,14 @@ data-quality issues, and committed to the repository
 
 ## Understanding the Results
 
-See `docs/results-columns.md` for a plain-language explanation of every
-column in the output CSV/JSON files.
+See `docs/results-columns.md` for explanation of
+every column in the output CSV/JSON files, including the data-quality
+flags (`parse_failed`, `answer_recovered_via_fallback`,
+`justification_recovered_via_repair`, `self_report_mismatch_suspected`).
+
+Every run also produces a `outputs/<prefix>_summary.txt` file with
+per-model timing, abandonment rates by category/condition, and
+reliability statistics -- suitable for sharing directly.
 
 ## Current Settings
 
