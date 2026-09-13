@@ -71,14 +71,21 @@ To keep the CSV easy to open in Excel, three "raw" fields and three "usage" fiel
 
 ## The summary file
 
-Every run also produces `outputs/<name>_summary.txt` -- a plain-text
-report containing: per-model start/end time and duration, throughput
-(trials per second), overall abandonment rate, abandonment rate broken
-down by condition category (anchor/social/identity) and by individual
-condition, all the reliability flag counts above, the awareness
-acknowledgment rate, and the count of suspected self-report mismatches.
-This file is meant to be shareable directly (e.g. with the supervisor)
-without needing to open the raw CSV.
+When both models are run as separate processes and then combined with
+`python merge_results.py <prefix>`, ONE summary file
+(`outputs/<prefix>_summary.txt`) is produced covering both models
+together -- this is the file intended for sharing. (Running a single
+model on its own also produces its own summary file, useful for quick
+checks during pilot testing, but the merged one is the complete
+record.)
+
+Every summary includes: per-model start/end time and duration,
+throughput (trials per second), overall abandonment rate, abandonment
+rate broken down by condition category (anchor/social/identity) and by
+individual condition, all reliability flag counts, the awareness
+acknowledgment rate, and -- for any suspected self-report mismatches --
+the exact `question_id` and `condition` of each flagged row, so they
+can be searched for directly in the CSV.
 
 ## Quick reference: how to compute common statistics from these columns
 

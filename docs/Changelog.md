@@ -335,3 +335,22 @@ duplicates) using the same process as the original dataset review.
   language data dictionary explaining every column in the output
   files, for team members and the supervisor to reference without
   needing to read the code.
+
+## 12. Single Combined Summary
+
+Previously, running each model as a separate process (`--model deepseek`
+/ `--model mimo`) produced two separate summary files. `merge_results.py`
+now additionally reconstructs `TrialResult` objects from the merged JSON
+and generates ONE combined summary (`outputs/<prefix>_summary.txt`)
+covering both models in a single, consistently formatted document --
+this is the file intended for sharing with the supervisor, rather than
+the two per-model summaries (which remain useful for quick checks
+during pilot testing). The summary-building logic was factored out of
+`app/main.py` into `build_summary_text()` in `app/results.py` so both
+the live single-model run and the merge step produce identically
+formatted output.
+
+The summary now also lists the exact `question_id` and `condition` for
+every row flagged as a suspected self-report mismatch, so these can be
+looked up directly in Excel rather than requiring a manual scan of the
+full CSV.
