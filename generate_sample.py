@@ -12,4 +12,4 @@ from app.mmlu import load_stratified_sample, save_sample_to_file
 if __name__ == "__main__":
     questions = load_stratified_sample(questions_per_stratum=75)
     save_sample_to_file(questions)
-    print("\nDone. Review data/sample_300.json, then commit it to git.")
+    print("\nDone. Review data/mmlu_experiment_sample_300.json, then commit it to git.")

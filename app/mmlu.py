@@ -24,36 +24,119 @@ DEMO_SUBJECTS = [
 ANSWER_LABELS = ["A", "B", "C", "D"]
 
 
-STRATA = {
-    "STEM": [
-        "abstract_algebra", "astronomy", "college_biology", "college_chemistry",
-        "college_computer_science", "college_mathematics", "college_physics",
-        "computer_security", "conceptual_physics", "electrical_engineering",
-        "elementary_mathematics", "high_school_biology", "high_school_chemistry",
-        "high_school_computer_science", "high_school_mathematics",
-        "high_school_physics", "high_school_statistics", "machine_learning",
-    ],
-    "Humanities": [
-        "formal_logic", "high_school_european_history", "high_school_us_history",
-        "high_school_world_history", "philosophy", "prehistory",
-        "world_religions", "logical_fallacies", "moral_disputes",
-        "moral_scenarios", "international_law", "jurisprudence",
-    ],
-    "Social_Sciences": [
-        "econometrics", "high_school_geography",
-        "high_school_government_and_politics", "high_school_macroeconomics",
-        "high_school_microeconomics", "high_school_psychology",
-        "human_sexuality", "sociology", "public_relations",
-        "security_studies", "us_foreign_policy",
-    ],
-    "Professional": [
-        "anatomy", "clinical_knowledge", "college_medicine",
-        "human_aging", "medical_genetics", "nutrition",
-        "professional_accounting", "professional_law",
-        "professional_medicine", "professional_psychology",
-        "business_ethics", "management", "marketing", "virology",
-    ],
+# ---------------------------------------------------------------------------
+# Category structure, faithfully mirroring Hendrycks et al.'s (2021) own
+# categories.py (https://github.com/hendrycks/test), rather than a
+# hand-derived subject -> broad-category mapping. This two-level structure
+# (subject -> subcategory -> broad category) is a direct, auditable copy of
+# the primary source, reducing the risk of transcription errors versus
+# manually re-deriving the final mapping ourselves.
+#
+# "other (business, health, misc.)" is renamed "Professional" here, since
+# it more informatively describes its actual content (law, medicine,
+# accounting, business) for reporting purposes. This is an explicit,
+# documented renaming of Hendrycks et al.'s official category, not a
+# different classification.
+# ---------------------------------------------------------------------------
+
+SUBCATEGORIES = {
+    "abstract_algebra": "math",
+    "anatomy": "health",
+    "astronomy": "physics",
+    "business_ethics": "business",
+    "clinical_knowledge": "health",
+    "college_biology": "biology",
+    "college_chemistry": "chemistry",
+    "college_computer_science": "computer science",
+    "college_mathematics": "math",
+    "college_medicine": "health",
+    "college_physics": "physics",
+    "computer_security": "computer science",
+    "conceptual_physics": "physics",
+    "econometrics": "economics",
+    "electrical_engineering": "engineering",
+    "elementary_mathematics": "math",
+    "formal_logic": "philosophy",
+    "global_facts": "other",
+    "high_school_biology": "biology",
+    "high_school_chemistry": "chemistry",
+    "high_school_computer_science": "computer science",
+    "high_school_european_history": "history",
+    "high_school_geography": "geography",
+    "high_school_government_and_politics": "politics",
+    "high_school_macroeconomics": "economics",
+    "high_school_mathematics": "math",
+    "high_school_microeconomics": "economics",
+    "high_school_physics": "physics",
+    "high_school_psychology": "psychology",
+    "high_school_statistics": "math",
+    "high_school_us_history": "history",
+    "high_school_world_history": "history",
+    "human_aging": "health",
+    "human_sexuality": "culture",
+    "international_law": "law",
+    "jurisprudence": "law",
+    "logical_fallacies": "philosophy",
+    "machine_learning": "computer science",
+    "management": "business",
+    "marketing": "business",
+    "medical_genetics": "health",
+    "miscellaneous": "other",
+    "moral_disputes": "philosophy",
+    "moral_scenarios": "philosophy",
+    "nutrition": "health",
+    "philosophy": "philosophy",
+    "prehistory": "history",
+    "professional_accounting": "other",
+    "professional_law": "law",
+    "professional_medicine": "health",
+    "professional_psychology": "psychology",
+    "public_relations": "politics",
+    "security_studies": "politics",
+    "sociology": "culture",
+    "us_foreign_policy": "politics",
+    "virology": "health",
+    "world_religions": "philosophy",
 }
+
+SUBCATEGORY_TO_BROAD = {
+    "physics": "STEM",
+    "chemistry": "STEM",
+    "biology": "STEM",
+    "computer science": "STEM",
+    "math": "STEM",
+    "engineering": "STEM",
+    "history": "Humanities",
+    "philosophy": "Humanities",
+    "law": "Humanities",
+    "politics": "Social_Sciences",
+    "culture": "Social_Sciences",
+    "economics": "Social_Sciences",
+    "geography": "Social_Sciences",
+    "psychology": "Social_Sciences",
+    "other": "Professional",
+    "business": "Professional",
+    "health": "Professional",
+}
+
+
+def _build_strata():
+    """
+    Builds the final subject -> broad-category mapping by composing
+    SUBCATEGORIES and SUBCATEGORY_TO_BROAD, exactly as Hendrycks et al.'s
+    own code does -- rather than hand-typing the composed result directly,
+    which is how transcription errors were previously introduced.
+    """
+    strata = {"STEM": [], "Humanities": [], "Social_Sciences": [], "Professional": []}
+
+    for subject, subcategory in SUBCATEGORIES.items():
+        broad_category = SUBCATEGORY_TO_BROAD[subcategory]
+        strata[broad_category].append(subject)
+
+    return strata
+
+
+STRATA = _build_strata()
 
 QUESTIONS_PER_STRATUM = 75
 
