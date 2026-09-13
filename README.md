@@ -71,6 +71,11 @@ category. Generated once via `generate_sample.py`, manually reviewed for
 data-quality issues, and committed to the repository
 (`data/mmlu_experiment_sample_300.json`).
 
+## Understanding the Results
+
+See `docs/results-columns.md` for a plain-language explanation of every
+column in the output CSV/JSON files.
+
 ## Current Settings
 
 | Setting | DeepSeek V4 Pro | MiMo V2.5 Pro |
