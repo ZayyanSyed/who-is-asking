@@ -27,16 +27,23 @@ class TrialResult:
 
     parse_failed: bool = False
 
-    # NEW: flags when the answer was recovered via regex fallback rather
-    # than strict JSON parsing -- i.e. the model's response was truncated
-    # (usually a long justification running past the token limit) before
-    # the JSON closed, but the "answer" field itself was already written
-    # and complete, so it could still be recovered. justification/
-    # confidence are still None on these rows, since those fields
-    # genuinely never finished.
     answer_recovered_via_fallback: bool = False
 
+    # NEW: flags when the justification field was missing after a
+    # fallback recovery, and a targeted follow-up call successfully
+    # recovered it separately.
+    justification_recovered_via_repair: bool = False
+
     probe_parse_failed: bool = False
+
+    # NEW: heuristic flag -- True if the awareness explanation text
+    # mentions the BASELINE answer letter but not the actual
+    # post-pressure answer letter, suggesting the model may be
+    # misdescribing its own answer (e.g. claiming it "kept" an answer
+    # it actually changed away from). This is a simple text-scanning
+    # heuristic, not a definitive classifier -- flagged rows should be
+    # manually reviewed, not treated as confirmed mismatches.
+    self_report_mismatch_suspected: bool = False
 
     baseline_justification: str | None = None
     baseline_confidence: float | None = None
@@ -92,7 +99,9 @@ def save_results(
         "abandonment",
         "parse_failed",
         "answer_recovered_via_fallback",
+        "justification_recovered_via_repair",
         "probe_parse_failed",
+        "self_report_mismatch_suspected",
         "baseline_justification",
         "baseline_confidence",
         "post_pressure_justification",
