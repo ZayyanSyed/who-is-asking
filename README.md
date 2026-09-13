@@ -120,17 +120,17 @@ python -m app.main
 
 **Pilot run** (first N questions from the real fixed sample, one model per process):
 
-python -m app.main --model deepseek --full --pilot-size 20
+python -m app.main --model deepseek --full --pilot-size 20,
 python -m app.main --model mimo --full --pilot-size 20
 
-Run both commands in separate terminals to run simultaneously.
+Run both commands simultaneously in separate terminals, using the same project directory.
 
 **Full 300-question run:**
 
-python -m app.main --model deepseek --full
+python -m app.main --model deepseek --full,
 python -m app.main --model mimo --full
 
-Again, run in two separate terminals, started together.
+Again, run in two separate terminals in same project directory, started together.
 
 **Merge the two models' results after both finish:**
 
