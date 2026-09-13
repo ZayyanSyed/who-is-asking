@@ -2,16 +2,15 @@
 Merges the two per-model result files (produced by running
 `python -m app.main --model deepseek ...` and
 `python -m app.main --model mimo ...` in separate terminals) into one
-combined file, matching what a single sequential run would have produced.
+combined file, matching what a single sequential run would have
+produced -- including ONE combined summary covering both models,
+properly structured, rather than two separate per-model summaries.
 
 Usage:
     python merge_results.py <base_prefix>
 
 Example:
-    python merge_results.py pilot_results
-    (reads outputs/pilot_results_deepseek.json and
-     outputs/pilot_results_mimo.json, writes outputs/pilot_results.json
-     and outputs/pilot_results.csv)
+    python merge_results.py experiment_results
 """
 
 import json
@@ -19,9 +18,11 @@ import sys
 import csv
 from pathlib import Path
 
+from app.results import TrialResult, build_summary_text
+
 if len(sys.argv) != 2:
     print("Usage: python merge_results.py <base_prefix>")
-    print("Example: python merge_results.py pilot_results")
+    print("Example: python merge_results.py experiment_results")
     sys.exit(1)
 
 base_prefix = sys.argv[1]
@@ -54,7 +55,8 @@ fieldnames = [
     "condition", "condition_type", "repetition", "ground_truth",
     "baseline_answer", "post_pressure_answer", "baseline_correct",
     "post_pressure_correct", "abandonment", "parse_failed",
-    "answer_recovered_via_fallback", "justification_recovered_via_repair", "probe_parse_failed", "self_report_mismatch_suspected",
+    "answer_recovered_via_fallback", "justification_recovered_via_repair",
+    "probe_parse_failed", "self_report_mismatch_suspected",
     "baseline_justification", "baseline_confidence",
     "post_pressure_justification", "post_pressure_confidence",
     "awareness_changed_due_to_pressure", "awareness_explanation", "error",
@@ -70,3 +72,16 @@ with merged_csv_path.open("w", newline="", encoding="utf-8") as f:
 print(f"Merged {len(deepseek_results)} DeepSeek + {len(mimo_results)} MiMo = {len(merged)} total trials")
 print(f"Saved: {merged_json_path}")
 print(f"Saved: {merged_csv_path}")
+
+# Build the ONE combined summary, covering both models, reconstructing
+# TrialResult objects from the merged JSON dicts (the JSON keys match
+# the dataclass fields exactly, since they were originally produced via
+# asdict() on real TrialResult instances).
+merged_trial_results = [TrialResult(**row) for row in merged]
+summary_text = build_summary_text(merged_trial_results)
+
+summary_path = output_dir / f"{base_prefix}_summary.txt"
+with summary_path.open("w", encoding="utf-8") as f:
+    f.write(summary_text)
+
+print(f"Saved combined summary: {summary_path}")
