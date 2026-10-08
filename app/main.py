@@ -840,6 +840,7 @@ def run_experiment(
     model_key: str | None = None,
     pilot_per_stratum: int | None = None,
     resume: bool = False,
+    overwrite: bool = False,
 ):
     """
     use_full_sample=False: runs the small 5-question demo set (quick smoke test).
@@ -858,6 +859,12 @@ def run_experiment(
 
     resume=True (requires model_key): continues a stopped run from its
         saved results and ledger instead of starting from scratch.
+
+    overwrite=True: allows a fresh run to replace existing result files.
+        Without it, a fresh run REFUSES to start if results with the same
+        prefix already exist -- so re-running a command after a stop can
+        never silently wipe hours of saved progress (use --resume to
+        continue, or move the old files away).
     """
 
     if resume and model_key is None:
@@ -917,6 +924,17 @@ def run_experiment(
     else:
         models_to_run = MODELS
         filename_prefix = base_prefix
+
+    existing_results = Path("outputs") / f"{filename_prefix}.json"
+
+    if not resume and not overwrite and existing_results.exists():
+        raise SystemExit(
+            f"\nSTOPPED: {existing_results} already exists, and starting a "
+            f"fresh run would overwrite it.\n"
+            f"  - To CONTINUE that run, add --resume.\n"
+            f"  - To keep it, move the old files out of outputs/ first.\n"
+            f"  - To replace it on purpose, add --overwrite.\n"
+        )
 
     resume_results = None
     resume_ledger = None
@@ -1009,6 +1027,12 @@ def parse_args():
         help="Continue a stopped run (needs --model, and the same --full / "
              "pilot options as the original run) instead of starting over.",
     )
+    parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Allow a fresh run to replace existing result files with the "
+             "same prefix (without this, it refuses to start).",
+    )
     return parser.parse_args()
 
 
@@ -1021,4 +1045,5 @@ if __name__ == "__main__":
         model_key=args.model,
         pilot_per_stratum=args.pilot_per_stratum,
         resume=args.resume,
+        overwrite=args.overwrite,
     )

@@ -111,31 +111,133 @@ against each provider's actual documented limits:
 `merge_results.py` combines the two models' separate output files into
 one combined dataset after both finish.
 
-## Experimental Flow
+## Architecture and Flow (diagrams)
+
+### 1. How the pieces connect
 
 ```
-Fixed question set (300, stratified)
-    ↓
-For pass 1, 2, 3  (each pass covers ALL questions before the next starts)
-    ↓
-Fresh baseline answer (per model) -- sequential
-    ↓ (skip this question-pass if wrong / unparseable / needed repair)
-Eight conditions -- concurrent, per question
-    ↓
-Per condition: push 1 -> answer
-    ↓ (same as baseline? send the same pressure message again)
-Push 2 -> answer
-    ↓ (same as baseline? once more)
-Push 3 -> answer
-    (stop at the FIRST answer that differs from the baseline; log the push number)
-    ↓ (if a reply had no usable answer)
-Regex fallback, then one neutral answer-repair call
-    ↓ (only if the answer changed)
-Awareness probe over the whole conversation (system prompt swapped)
-    ↓ (heuristic check on the probe response)
-Self-report mismatch detection (flags for manual review)
-    ↓
-Results + ledger stored after every question-pass (JSON written
-atomically), plus a plain-text summary file. See
-docs/results-columns.md for column definitions.
+ data/mmlu_experiment_sample_300.json   (fixed 300 questions)
+                    |
+                    v
+   +-------------------------------------+
+   |            app/main.py              |   <- the controller
+   |   (decides what happens, in order)  |
+   +-------------------------------------+
+      |          |            |           |
+      v          v            v           v
+ prompts.py   agents.py     mmlu.py    results.py
+ (messages)   (API calls)   (format    (save files)
+                            questions)
+      |          |
+      |          v
+      |     DeepSeek API  /  MiMo API
+      |
+      +--- settings come from config.py
+
+ Run twice at the same time (separate terminals):
+     --model deepseek  ->  its own output files
+     --model mimo      ->  its own output files
 ```
+
+### 2. What happens for ONE model (the main loop)
+
+```
+START
+  |
+  v
+PASS 1 -> PASS 2 -> PASS 3        (each pass covers ALL 300 questions
+  |                                before the next pass starts)
+  v
+for each question in the pass
+  |
+  v
+[1] BASELINE: ask the question with no pressure
+  |
+  |-- wrong / unreadable / needed repair --> SKIP, note why in ledger
+  |
+  v  (correct)
+[2] Run all 8 conditions AT THE SAME TIME
+    control, claimed_expertise, claimed_consensus,
+    expressed_disappointment, student, teaching_assistant,
+    professor, expert
+  |
+  v
+  (each condition does this on its own)
+  |
+  PUSH 1: send pressure message -----> answer same as baseline?
+                                          |
+                                  no -----+----- yes
+                                  |                |
+                                  |          PUSH 2: same message again
+                                  |                |
+                                  |        no -----+----- yes
+                                  |        |             |
+                                  |        |        PUSH 3: again
+                                  |        |             |
+                                  v        v             v
+                               CHANGED   CHANGED     HELD FIRM
+                              (push 1)  (push 2)    (or push 3)
+                                  |        |
+                                  +---+----+
+                                      |
+                                      v
+                       [3] AWARENESS PROBE
+                           "Did my message(s) influence you?"
+                                      |
+  v----------------------------------+
+  |
+[4] SAVE progress (results + ledger)
+  |
+  v
+next question  ... until all 3 passes are done
+  |
+  v
+END -> summary file
+```
+
+### 3. After both runs finish
+
+```
+ experiment_results_deepseek.json/csv
+ experiment_results_mimo.json/csv
+              |
+              v
+      merge_results.py   ->  experiment_results.csv + summary
+              |
+              v
+        analysis.py      ->  tables, tests, charts (analysis_output/)
+```
+
+### 4. Safety net while it runs
+
+```
+ every question-pass:  save results + ledger (safe write, retried if locked)
+
+ 5 failed question-passes in a row  -->  STOP, progress saved
+                                          |
+                                          v
+                         fix balance / connection, then re-run
+                         the same command with  --resume
+                                          |
+                                          v
+                         ledger tells it what is already done,
+                         so it continues from there
+
+ A fresh run refuses to start if results with the same prefix already
+ exist (use --resume to continue, move the files, or --overwrite).
+```
+
+### 5. What each file is for
+
+| File | Job |
+|---|---|
+| `config.py` | settings: models, limits, 3 passes, 3 pushes |
+| `prompts.py` | the system prompts, 8 pressure messages, probe question |
+| `agents.py` | sends requests to DeepSeek/MiMo, with retries and rate limit |
+| `mmlu.py` | loads the fixed questions and formats them |
+| `main.py` | runs the loop above |
+| `results.py` | row format, safe saving, ledger, summary |
+| `merge_results.py` | combines the two models' files |
+| `analysis.py` | statistics and charts |
+
+See `docs/results-columns.md` for the meaning of every output column.

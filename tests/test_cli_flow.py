@@ -114,3 +114,19 @@ def test_stopped_run_can_be_resumed_to_completion(patched):
 
     keys = {(r.question_id, r.condition, r.repetition) for r in final}
     assert len(keys) == len(final), "resume produced duplicate rows"
+
+
+def test_fresh_run_refuses_to_overwrite_existing_results(patched):
+    state, tmp_path, _ = patched
+
+    main.run_experiment(use_full_sample=True, pilot_size=2, model_key="deepseek")
+
+    with pytest.raises(SystemExit) as stopped:
+        main.run_experiment(use_full_sample=True, pilot_size=2, model_key="deepseek")
+
+    assert "already exists" in str(stopped.value)
+
+    # ...but --overwrite allows it on purpose.
+    main.run_experiment(
+        use_full_sample=True, pilot_size=2, model_key="deepseek", overwrite=True
+    )

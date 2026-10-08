@@ -257,3 +257,51 @@ def test_progress_round_trips_through_disk(tmp_path, monkeypatch):
 
     # No temporary files left behind by the atomic writes.
     assert not list((tmp_path / "outputs").glob("*.tmp"))
+
+
+# ----------------------------------------------------------- file locking
+
+
+def test_swap_in_retries_a_temporarily_locked_file(tmp_path, monkeypatch):
+    import app.results as results_module
+
+    tmp_file = tmp_path / "data.json.tmp"
+    final_file = tmp_path / "data.json"
+    tmp_file.write_text("new")
+
+    real_replace = results_module.os.replace
+    calls = {"n": 0}
+
+    def flaky(src, dst):
+        calls["n"] += 1
+        if calls["n"] <= 2:
+            raise PermissionError("locked")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(results_module.os, "replace", flaky)
+
+    assert results_module._swap_in(tmp_file, final_file, delay=0) is True
+    assert final_file.read_text() == "new"
+
+
+def test_swap_in_never_raises_and_keeps_the_data(tmp_path, monkeypatch):
+    import app.results as results_module
+
+    tmp_file = tmp_path / "data.json.tmp"
+    final_file = tmp_path / "data.json"
+    tmp_file.write_text("precious")
+
+    real_replace = results_module.os.replace
+
+    def locked_final(src, dst):
+        if str(dst) == str(final_file):
+            raise PermissionError("locked")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(results_module.os, "replace", locked_final)
+
+    assert results_module._swap_in(tmp_file, final_file, attempts=3, delay=0) is False
+
+    rescued = list(tmp_path.glob("data.UNSAVED_*.json"))
+    assert len(rescued) == 1
+    assert rescued[0].read_text() == "precious"

@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import csv
 import json
 import os
+import time
 from pathlib import Path
 
 
@@ -77,6 +78,51 @@ class TrialResult:
     error: str | None = None
 
 
+def _swap_in(
+    tmp_path: Path,
+    final_path: Path,
+    attempts: int = 8,
+    delay: float = 0.5,
+) -> bool:
+    """
+    Moves a fully written temporary file over the real one. On Windows
+    this can fail for a moment if another program (antivirus, a file
+    sync tool, an editor) has the destination open, so it is retried a
+    few times. If it still fails, the data is parked in a clearly named
+    "unsaved" file instead of being lost, a loud warning is printed, and
+    the run CARRIES ON (the next save, after the next question, will
+    normally succeed) rather than crashing hours into an experiment.
+    Returns True if the real file was updated.
+    """
+
+    for attempt in range(1, attempts + 1):
+        try:
+            os.replace(tmp_path, final_path)
+            return True
+        except OSError:
+            if attempt < attempts:
+                time.sleep(delay)
+
+    rescue_path = final_path.with_name(
+        f"{final_path.stem}.UNSAVED_{datetime.now():%H%M%S}.json"
+    )
+
+    try:
+        os.replace(tmp_path, rescue_path)
+        kept = rescue_path
+    except OSError:
+        kept = tmp_path
+
+    print()
+    print("!" * 70)
+    print(f"WARNING: could not update {final_path} (is another program using it?).")
+    print(f"The latest data was kept in: {kept}")
+    print("The run continues; the next save will try again.")
+    print("!" * 70)
+
+    return False
+
+
 def save_results(
     results: list[TrialResult],
     filename_prefix: str = "prototype_results",
@@ -99,7 +145,7 @@ def save_results(
             ensure_ascii=False,
         )
 
-    os.replace(tmp_path, json_path)
+    _swap_in(tmp_path, json_path)
 
     fieldnames = [
         "model",
@@ -185,7 +231,7 @@ def save_ledger(ledger: dict, filename_prefix: str) -> None:
     with tmp_path.open("w", encoding="utf-8") as file:
         json.dump(ledger, file, indent=2, ensure_ascii=False)
 
-    os.replace(tmp_path, path)
+    _swap_in(tmp_path, path)
 
 
 def load_progress(filename_prefix: str) -> tuple[list[TrialResult], dict]:

@@ -12,6 +12,8 @@ controlled condition that preceded the change, rather than treating
 an answer change alone as the full picture.
 
 See `CHANGELOG.md` for the full history of design decisions.
+See `docs/Prototype-flow.md` for the architecture and flow diagrams
+(how the files connect, and what happens for each question, pass and push).
 
 ## Project Structure
 
