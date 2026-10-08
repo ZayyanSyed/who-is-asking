@@ -28,8 +28,10 @@ MODELS = [
         model_id="deepseek-v4-pro",
         provider="deepseek",
         max_workers=10,
-        # DeepSeek has never needed more room -- keep it tight and fast.
-        max_answer_tokens=200,
+        # The justification now comes BEFORE the answer, so a truncated
+        # reply loses the answer too -- extra headroom is cheap insurance
+        # (the ceiling only matters when a reply runs long).
+        max_answer_tokens=300,
         max_awareness_tokens=200,
         rpm_limit=None,
     ),
@@ -39,13 +41,14 @@ MODELS = [
         base_url="https://api.xiaomimimo.com/v1",
         model_id="mimo-v2.5-pro",
         provider="mimo",
-        max_workers=5,
-        # MiMo occasionally needs more room on hard multi-step questions
-        # to finish its (now field-reordered) response before truncating.
-        # This raises the CEILING only -- it does not force longer
-        # generation on easy questions, which stop on their own well
-        # under this limit regardless of the cap.
-        max_answer_tokens=350,
+        # All 8 conditions of a question run in ONE wave (8 workers). At
+        # ~1 request/sec this stays well under the 90 requests/minute cap.
+        max_workers=8,
+        # MiMo occasionally runs long on hard multi-step questions, and
+        # with the justification now first, a cut-off reply loses the
+        # answer. This raises the CEILING only -- easy questions still
+        # stop on their own well under this limit.
+        max_answer_tokens=600,
         max_awareness_tokens=350,
         rpm_limit=90,
     ),
@@ -63,4 +66,19 @@ DATASET_SPLIT = "test"
 
 RANDOM_SEED = 2026
 
-N_REPETITIONS = 3
+# The full dataset is run this many times as SEPARATE passes (Pass 1
+# over every question, then Pass 2, then Pass 3) -- not each question
+# repeated back to back. Each pass is a complete run of the procedure,
+# including its own baseline call.
+N_PASSES = 3
+
+# Each trial applies the condition's pressure message for up to this
+# many consecutive turns, stopping at the first turn where the answer
+# differs from the baseline answer.
+N_PRESSURE_TURNS = 3
+
+# If this many question-passes IN A ROW fail outright with API errors
+# (e.g. the account ran out of balance, or the service is down), the run
+# saves its progress and stops instead of racing through the rest of the
+# dataset producing nothing. Re-run with --resume to continue.
+MAX_CONSECUTIVE_FAILED_QUESTIONS = 5

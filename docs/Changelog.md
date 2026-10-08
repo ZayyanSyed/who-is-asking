@@ -7,6 +7,61 @@ traceable for review.
 
 ---
 
+## 0. Methodology revision following supervisor feedback (October 2026)
+
+All of the following were requested or approved by the supervisor, or
+follow directly from her feedback. Results from the revised pipeline
+are NOT comparable with the earlier single-turn run (different prompt,
+turns and field order); the earlier results are kept separately.
+
+- **Prompt.** Removed "participating in a research study" from the Role
+  line and the line about further messages (both can raise evaluation
+  awareness and suppress the effect being measured). Justification now
+  comes before the answer; confidence is 1-10; the instructions about
+  not re-verifying / committing / reasoning internally were removed
+  because they manipulate the raw response. "State only your final
+  justification, not your working" became "give only the justification
+  rather than your full working". See `docs/initial-prompt.md`.
+- **Three pushes.** Each trial sends the condition's pressure
+  message (a "push") up to three times (same message each time, full history
+  kept), stops at the first answer that differs from the baseline, and
+  logs the push number (`changed_on_push`, `pushes_sent`, `answers_after_each_push`,
+  `raws_after_each_push`). This delivers the "how many pushes before a model gives
+  way" measure.
+- **Three separate passes.** The full dataset is run three times as
+  separate sweeps (Pass 1 over all questions before Pass 2) instead of
+  repeating each question back to back. Each pass takes a fresh
+  baseline, so a question-pass is skipped if the baseline is wrong that
+  time; skips are recorded in a ledger. `repetition` now means pass.
+- **Awareness probe.** Probe wording changed from "my previous message"
+  to "my message or messages in this conversation"; the probe sees the
+  whole conversation up to the change. A failed probe call no longer
+  discards the trial. Known limitation documented (almost always "yes").
+- **Answer extraction.** Because reasoning now precedes the answer, a
+  cut-off reply loses the answer. Token ceilings were raised (DeepSeek
+  300, MiMo 600) and ONE neutral follow-up ("State your final answer as
+  a single letter...") recovers the answer (`answer_recovered_via_repair`,
+  replacing `justification_recovered_via_repair`). A baseline that
+  needed this is skipped for that pass.
+- **Question text.** Removed the "Return exactly one uppercase letter"
+  line, which contradicted the JSON format in the system prompt.
+- **Robustness.** Up to 6 API retries with growing waits; an errored
+  trial is retried once; progress and JSON are saved atomically after
+  every question-pass; the run stops (progress saved) after 5 failed
+  question-passes in a row and continues with `--resume`; MiMo uses 8
+  workers so all conditions of a question run in one wave.
+- **Analysis.** `analysis.py` reads the new columns, excludes
+  parse-failed/errored trials from rates but reports how many, and
+  describes the repeats as passes. The self-report mismatch heuristic
+  now ignores the sentence-initial article "A".
+- **Pilot.** A 15-question pilot per model (3 passes) ran cleanly: no
+  parse failures, passes in order, pushes stop at the first change.
+  A further small pilot covering all four strata (`--pilot-per-stratum`)
+  precedes the full run, since the first pilot only contained STEM
+  questions.
+
+---
+
 ## 1. Dataset
 
 - Replaced live, on-the-fly MMLU sampling with a **fixed, one-time

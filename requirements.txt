@@ -2,3 +2,8 @@ openai
 python-dotenv
 datasets
 pytest
+scipy
+statsmodels
+matplotlib
+seaborn
+openpyxl

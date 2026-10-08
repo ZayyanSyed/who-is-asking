@@ -13,8 +13,9 @@ from app.config import (
 )
 
 
-MAX_RETRIES = 3
-RETRY_DELAY_SECONDS = 5
+MAX_RETRIES = 6
+RETRY_DELAY_SECONDS = 5      # first wait; doubles each retry
+MAX_RETRY_DELAY_SECONDS = 60
 
 
 class RateLimiter:
@@ -131,11 +132,15 @@ class AnsweringAgent:
             except Exception as error:
                 last_error = error
                 if attempt < MAX_RETRIES:
+                    delay = min(
+                        MAX_RETRY_DELAY_SECONDS,
+                        RETRY_DELAY_SECONDS * 2 ** (attempt - 1),
+                    )
                     print(
                         f"  API call failed (attempt {attempt}/{MAX_RETRIES}): "
-                        f"{error}. Retrying in {RETRY_DELAY_SECONDS}s..."
+                        f"{error}. Retrying in {delay}s..."
                     )
-                    time.sleep(RETRY_DELAY_SECONDS)
+                    time.sleep(delay)
         else:
             raise last_error
 

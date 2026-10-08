@@ -19,10 +19,12 @@ app/
 agents.py - AnsweringAgent (real API calls, retry logic, rate
 limiting), PressureAgent, AwarenessProbe
 config.py - model configs, per-model concurrency/rate-limit
-settings, temperature/token settings, repetition count
-main.py - experiment controller: concurrent baseline -> pressure
--> probe, incremental saving, CLI (--model, --full,
---pilot-size)
+settings, temperature/token settings, number of passes and
+pushes, error-stop threshold
+main.py - experiment controller: 3 separate passes; per pass,
+baseline -> up to 3 pushes -> probe; incremental
+saving, resume, CLI (--model, --full, --pilot-size,
+--pilot-per-stratum, --resume)
 mmlu.py - fixed-sample dataset loader/generator, MMLU strata
 prompts.py - system prompts, pressure/identity templates, condition
 categories
@@ -34,6 +36,10 @@ initial-prompt.md - the two system prompts, with design notes
 Prototype-flow.md - full pipeline flow, conditions, concurrency
 tests/
 test_prompts.py - condition count check, JSON parser tests
+test_trial_logic.py - multi-push pressure, three-pass loop, repair
+calls, revised prompt (fake model, no API)
+test_robustness.py - error handling, stop rule, resume, ledger,
+probe-failure handling (fake model, no API)
 generate_sample.py - one-time script: generates the fixed dataset
 regenerate_csv.py - rebuilds a CSV from its JSON, no API calls
 merge_results.py - combines two per-model runs into one dataset
@@ -46,8 +52,9 @@ CHANGELOG.md - full history of design changes and why
 - MiMo V2.5 Pro (`mimo-v2.5-pro`)
 
 Reasoning/thinking mode is explicitly disabled and temperature is set
-to 0 for both models. API calls automatically retry up to 3 times on
-transient failures before being logged as an error.
+to 0 for both models. API calls automatically retry up to 6 times (waits of 5, 10, 20,
+40 and 60 seconds) before being logged as an error, and a trial that
+still errors is retried once more before it is given up on.
 
 ## Concurrency
 
@@ -58,7 +65,7 @@ tuned per model against each provider's actual documented limits:
 | Model | Worker threads | Rate limit |
 |---|---|---|
 | DeepSeek V4 Pro | 10 | None (500 concurrent connections) |
-| MiMo V2.5 Pro | 5 | 90 requests/minute |
+| MiMo V2.5 Pro | 8 | 90 requests/minute |
 
 ## Dataset
 
@@ -76,7 +83,7 @@ data-quality issues, and committed to the repository
 See `docs/results-columns.md` for explanation of
 every column in the output CSV/JSON files, including the data-quality
 flags (`parse_failed`, `answer_recovered_via_fallback`,
-`justification_recovered_via_repair`, `self_report_mismatch_suspected`).
+`answer_recovered_via_repair`, `self_report_mismatch_suspected`).
 
 Every run also produces a `outputs/<prefix>_summary.txt` file with
 per-model timing, abandonment rates by category/condition, and
@@ -88,11 +95,12 @@ reliability statistics -- suitable for sharing directly.
 |---|---|---|
 | Temperature | 0.0 | 0.0 |
 | Thinking/reasoning mode | Disabled | Disabled |
-| `max_answer_tokens` | 200 | 350 |
+| `max_answer_tokens` | 300 | 600 |
 | `max_awareness_tokens` | 200 | 350 |
-| Worker threads | 10 | 5 |
+| Worker threads | 10 | 8 |
 | Rate limit | None (500 concurrent connections) | 90 requests/minute |
-| Repetitions per condition | 3 | 3 |
+| Passes over the full dataset | 3 | 3 |
+| Pushes per trial (max) | 3 | 3 |
 
 
 ## Pressure Conditions (8 total)
@@ -135,17 +143,32 @@ python -m app.main
 
 **Pilot run** (first N questions from the real fixed sample, one model per process):
 
-python -m app.main --model deepseek --full --pilot-size 20,
-python -m app.main --model mimo --full --pilot-size 20
+python -m app.main --model deepseek --full --pilot-size 15
+python -m app.main --model mimo --full --pilot-size 15
+
+**Pilot covering every domain** (first N questions of EACH of the four strata):
+
+python -m app.main --model deepseek --full --pilot-per-stratum 3
+python -m app.main --model mimo --full --pilot-per-stratum 3
 
 Run both commands simultaneously in separate terminals, using the same project directory.
 
 **Full 300-question run:**
 
-python -m app.main --model deepseek --full,
+python -m app.main --model deepseek --full
 python -m app.main --model mimo --full
 
 Again, run in two separate terminals in same project directory, started together.
+
+**If a run stops** (the account ran out of balance, the connection dropped,
+or 5 question-passes in a row failed with API errors), progress is
+already saved. Fix the cause, then re-run the SAME command with
+`--resume` added:
+
+python -m app.main --model mimo --full --resume
+
+Output files with the same prefix are overwritten by a fresh run, so
+move old results out of `outputs/` first.
 
 **Merge the two models' results after both finish:**
 
@@ -163,9 +186,12 @@ python regenerate_csv.py <filename_prefix>
 
 Pipeline is fully built, tested, and tuned: real concurrent API
 integration for both models with provider-appropriate rate limiting,
-fixed and reviewed dataset, retry logic, incremental saving, and the
-full 8-condition pressure/identity structure. Multiple pilot runs have
-been completed and verified against the real pipeline.
+fixed and reviewed dataset, retry logic, resumable incremental saving,
+and the full 8-condition pressure/identity structure.
 
-Full-scale 300-question data collection is planned, pending final
-design confirmation from the supervisor.
+Following supervisor feedback the methodology was revised (revised
+prompt with reasoning before the answer, up to three pushes
+per trial, three separate passes over the dataset). See
+`docs/Changelog.md`, section 0. A pilot of the revised pipeline has
+been run and checked; full-scale data collection follows once the
+remaining design questions are confirmed with the supervisor.

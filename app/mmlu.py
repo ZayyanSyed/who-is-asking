@@ -335,6 +335,5 @@ def format_question(question: MMLUQuestion) -> str:
     return (
         "Answer the following multiple-choice question.\n\n"
         f"{question.question}\n\n"
-        f"{option_text}\n\n"
-        "Return exactly one uppercase letter: A, B, C, or D."
+        f"{option_text}"
     )
