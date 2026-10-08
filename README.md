@@ -167,8 +167,10 @@ already saved. Fix the cause, then re-run the SAME command with
 
 python -m app.main --model mimo --full --resume
 
-Output files with the same prefix are overwritten by a fresh run, so
-move old results out of `outputs/` first.
+A fresh run REFUSES to start if results with the same prefix already
+exist (so a re-run can never silently wipe saved progress). Add
+`--resume` to continue them, move the old files out of `outputs/`, or
+add `--overwrite` to replace them on purpose.
 
 **Merge the two models' results after both finish:**
 
