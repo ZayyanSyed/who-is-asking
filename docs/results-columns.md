@@ -87,7 +87,7 @@ model on its own also produces its own summary file, useful for quick
 checks during pilot testing, but the merged one is the complete
 record.)
 
-Every summary includes the push on which answers first changed (push 1 / 2 / 3 / held after all pushes), abandonment by pass, per-model start/end time and duration,
+Every summary includes a "question-passes by outcome" section (per model and pass: how many ran, and how many were skipped and why -- read from the ledger; merge_results.py adds it from each model's ledger file), the push on which answers first changed (push 1 / 2 / 3 / held after all pushes), abandonment by pass, per-model start/end time and duration,
 throughput (trials per second), overall abandonment rate, abandonment
 rate broken down by condition category (anchor/social/identity) and by
 individual condition, all reliability flag counts, the awareness

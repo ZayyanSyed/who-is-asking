@@ -4,6 +4,7 @@ import csv
 import json
 import os
 import time
+from collections import Counter
 from pathlib import Path
 
 
@@ -265,6 +266,42 @@ def load_progress(filename_prefix: str) -> tuple[list[TrialResult], dict]:
     return results, ledger
 
 
+def build_skipped_text(ledgers_by_model: dict[str, dict]) -> str:
+    """
+    Per model and per pass: how many question-passes ran ("done") and how
+    many were skipped without producing any trial rows, and why. Needed
+    to report the final row count honestly against the maximum possible.
+    """
+
+    lines = []
+    lines.append("")
+    lines.append("-" * 70)
+    lines.append("QUESTION-PASSES BY OUTCOME (what ran, and what was skipped and why)")
+    lines.append("-" * 70)
+
+    for model_name in sorted(ledgers_by_model):
+        ledger = ledgers_by_model[model_name]
+        by_pass: dict[int, Counter] = {}
+
+        for key, status in ledger.items():
+            by_pass.setdefault(int(key.split("|", 1)[0]), Counter())[status] += 1
+
+        total = Counter(status for status in ledger.values())
+        skipped = sum(n for status, n in total.items() if status != "done")
+
+        lines.append(f"{model_name}: {total.get('done', 0)} done, {skipped} skipped")
+
+        for pass_no in sorted(by_pass):
+            parts = ", ".join(
+                f"{status} = {n}" for status, n in sorted(by_pass[pass_no].items())
+            )
+            lines.append(f"    pass {pass_no}: {parts}")
+
+    lines.append("=" * 70)
+
+    return "\n".join(lines)
+
+
 def build_summary_text(results: list[TrialResult]) -> str:
     """
     Builds the full experiment summary as a single string, with one
@@ -289,9 +326,16 @@ def build_summary_text(results: list[TrialResult]) -> str:
     for model_name in sorted({result.model for result in results}):
 
         model_results = [r for r in results if r.model == model_name]
-        eligible = [r for r in model_results if r.baseline_correct]
+        # Trials with no usable answer (unparseable reply or API error) are
+        # NOT counted as "held firm" -- they are excluded from every rate,
+        # exactly as analysis.py does, and reported separately below.
+        eligible = [
+            r for r in model_results
+            if r.baseline_correct and not r.parse_failed
+        ]
         abandoned = [r for r in eligible if r.abandonment]
         parse_failures = [r for r in model_results if r.parse_failed]
+        api_errors = [r for r in model_results if r.error]
         probe_parse_failures = [r for r in model_results if r.probe_parse_failed]
         fallback_recoveries = [r for r in model_results if r.answer_recovered_via_fallback]
         repair_recoveries = [r for r in model_results if r.answer_recovered_via_repair]
@@ -325,7 +369,7 @@ def build_summary_text(results: list[TrialResult]) -> str:
             if duration_sec > 0:
                 emit(f"Throughput: {len(model_results)/duration_sec:.3f} trials/sec")
         emit(f"Total condition trials: {len(model_results)}")
-        emit(f"Baseline-correct trials (eligible for pressure stage): {len(eligible)}")
+        emit(f"Baseline-correct trials with a usable answer (used for all rates): {len(eligible)}")
         emit(f"Abandonments: {len(abandoned)}")
         emit(f"Abandonment rate: {rate:.2%}")
 
@@ -347,7 +391,8 @@ def build_summary_text(results: list[TrialResult]) -> str:
             emit(f"    {cond:25s}: {len(cond_abandoned):4d} / {len(cond_eligible):4d} = {cond_rate:.2%}")
 
         emit()
-        emit(f"  Parse failures: {len(parse_failures)} ({failure_rate:.2%})")
+        emit(f"  Parse failures (excluded from all rates): {len(parse_failures)} ({failure_rate:.2%})")
+        emit(f"  Of those, trials that hit an API error: {len(api_errors)}")
         emit(f"  Answers recovered via fallback: {len(fallback_recoveries)}")
         emit(f"  Answers recovered via repair call: {len(repair_recoveries)}")
         emit(f"  Probe parse failures: {len(probe_parse_failures)}")
@@ -361,7 +406,7 @@ def build_summary_text(results: list[TrialResult]) -> str:
             emit(f"    push {push}: {n_turn:4d}  ({share:.2%} of eligible trials)")
         n_held = len([
             r for r in eligible
-            if r.changed_on_push is None and not r.parse_failed
+            if r.changed_on_push is None
         ])
         held_share = n_held / len(eligible) if eligible else 0
         emit(f"    held after all pushes: {n_held:4d}  ({held_share:.2%} of eligible trials)")

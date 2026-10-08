@@ -34,6 +34,7 @@ from app.prompts import (
 )
 from app.results import (
     TrialResult,
+    build_skipped_text,
     build_summary_text,
     ledger_key,
     load_progress,
@@ -794,6 +795,7 @@ def run_model(
 def print_summary(
     results: list[TrialResult],
     filename_prefix: str = "prototype_results",
+    ledgers_by_model: dict[str, dict] | None = None,
 ) -> None:
     """
     Prints the summary to the terminal AND writes it to
@@ -804,6 +806,9 @@ def print_summary(
     """
 
     text = build_summary_text(results)
+
+    if ledgers_by_model:
+        text += build_skipped_text(ledgers_by_model) + "\n"
     print(text)
 
     summary_path = Path("outputs") / f"{filename_prefix}_summary.txt"
@@ -948,6 +953,7 @@ def run_experiment(
         )
 
     all_results = []
+    ledgers_by_model: dict[str, dict] = {}
     completed_before_this_model = []
 
     def save_progress(current_model_results, current_ledger):
@@ -976,11 +982,16 @@ def run_experiment(
             raise SystemExit(1)
 
         all_results.extend(model_results)
+        ledgers_by_model[model_config.name] = model_ledger
         completed_before_this_model = list(all_results)
         print_ledger_summary(model_ledger)
 
     save_results(all_results, filename_prefix=filename_prefix)
-    print_summary(all_results, filename_prefix=filename_prefix)
+    print_summary(
+        all_results,
+        filename_prefix=filename_prefix,
+        ledgers_by_model=ledgers_by_model,
+    )
 
     print()
     print("Run complete.")

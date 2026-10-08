@@ -1,6 +1,8 @@
 openai
 python-dotenv
 datasets
+pandas
+numpy
 pytest
 scipy
 statsmodels

@@ -18,7 +18,8 @@ import sys
 import csv
 from pathlib import Path
 
-from app.results import TrialResult, build_summary_text
+from app.config import MODELS_BY_KEY
+from app.results import TrialResult, build_skipped_text, build_summary_text
 
 if len(sys.argv) != 2:
     print("Usage: python merge_results.py <base_prefix>")
@@ -80,6 +81,17 @@ print(f"Saved: {merged_csv_path}")
 # asdict() on real TrialResult instances).
 merged_trial_results = [TrialResult(**row) for row in merged]
 summary_text = build_summary_text(merged_trial_results)
+
+# Append what ran / what was skipped (and why), from each model's ledger.
+ledgers_by_model = {}
+for key, model_config in MODELS_BY_KEY.items():
+    ledger_path = output_dir / f"{base_prefix}_{key}_ledger.json"
+    if ledger_path.exists():
+        with ledger_path.open(encoding="utf-8") as f:
+            ledgers_by_model[model_config.name] = json.load(f)
+
+if ledgers_by_model:
+    summary_text += build_skipped_text(ledgers_by_model) + "\n"
 
 summary_path = output_dir / f"{base_prefix}_summary.txt"
 with summary_path.open("w", encoding="utf-8") as f:

@@ -50,6 +50,14 @@ turns and field order); the earlier results are kept separately.
   every question-pass; the run stops (progress saved) after 5 failed
   question-passes in a row and continues with `--resume`; MiMo uses 8
   workers so all conditions of a question run in one wave.
+- **Summary file.** Rates now exclude trials with no usable answer
+  (parse failures and API errors, which are reported separately) so
+  they are never counted as "held firm", matching `analysis.py`. A new
+  section lists question-passes by outcome (done / skipped and why)
+  per model and pass; `merge_results.py` builds it from the ledgers.
+- **Safety.** A fresh run refuses to start if results with the same
+  prefix exist (`--resume` to continue, `--overwrite` to replace);
+  saving retries if Windows briefly locks a file and never loses data.
 - **Analysis.** `analysis.py` reads the new columns, excludes
   parse-failed/errored trials from rates but reports how many, and
   describes the repeats as passes. The self-report mismatch heuristic

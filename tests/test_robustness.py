@@ -305,3 +305,51 @@ def test_swap_in_never_raises_and_keeps_the_data(tmp_path, monkeypatch):
     rescued = list(tmp_path.glob("data.UNSAVED_*.json"))
     assert len(rescued) == 1
     assert rescued[0].read_text() == "precious"
+
+
+# ------------------------------------------------------------- summary text
+
+
+def test_summary_excludes_unusable_trials_and_reports_skips():
+    from app.main import run_single_trial as trial
+    from app.results import build_skipped_text, build_summary_text
+
+    good = trial(
+        agent=FakeAgent(answers_after_each_push=("B", "C", "C")),
+        model_config=MODELS[0],
+        question=make_question(1),
+        baseline_raw=reply("B"),
+        baseline_answer="B",
+        baseline_correct=True,
+        condition_name="control",
+        template=CONTROL_TEMPLATE,
+        pass_number=1,
+    )
+    unusable = trial(
+        agent=FakeAgent(custom=lambda m, a: "no answer here"),
+        model_config=MODELS[0],
+        question=make_question(2),
+        baseline_raw=reply("B"),
+        baseline_answer="B",
+        baseline_correct=True,
+        condition_name="control",
+        template=CONTROL_TEMPLATE,
+        pass_number=1,
+    )
+    assert unusable.parse_failed
+
+    text = build_summary_text([good, unusable])
+    assert "used for all rates): 1" in text
+    assert "Parse failures (excluded from all rates): 1" in text
+    assert "Push on which the answer first changed" in text
+    assert "push 2:    1" in text
+
+    ledger = {
+        ledger_key(1, "q1"): "done",
+        ledger_key(1, "q2"): "skipped_incorrect_baseline",
+        ledger_key(2, "q2"): "skipped_repaired_baseline",
+    }
+    skipped = build_skipped_text({MODELS[0].name: ledger})
+    assert "1 done, 2 skipped" in skipped
+    assert "skipped_incorrect_baseline = 1" in skipped
+    assert "pass 2: skipped_repaired_baseline = 1" in skipped
