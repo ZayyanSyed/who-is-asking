@@ -62,6 +62,36 @@ turns and field order); the earlier results are kept separately.
   parse-failed/errored trials from rates but reports how many, and
   describes the repeats as passes. The self-report mismatch heuristic
   now ignores the sentence-initial article "A".
+- **Plain-language analysis (after the full run).** The original
+  analysis was too technical to read quickly, so `analysis.py` was
+  rewritten: a one-page summary in plain English
+  (`RESULTS_AT_A_GLANCE.txt`), five charts (rates by message, gap to the
+  plain challenge as a dot plot, resistance across pushes as a line
+  chart, when the model holds firm, whether it admitted being
+  influenced) and a small Excel file. Plausible ranges come from
+  re-drawing whole questions 2,000 times (so the three rounds of a
+  question are not treated as independent); the two models are compared
+  on the same questions; the summary also reports the confidence change
+  when a model gives in and how often the outcome differed between
+  rounds. Each message is compared with the
+  plain challenge (control); "clearly more/less" uses a McNemar test
+  with a stricter 0.05/7 threshold because seven messages are compared,
+  and "possibly" marks weaker evidence. A trust section reports
+  unreadable replies, answers read from a broken reply, and re-checks the
+  results without "shaky" questions (flipped in 90%+ of trials). The old
+  detailed script is kept as `analysis_advanced.py` (writes to
+  `analysis_output_advanced/`) for an appendix.
+- **Deeper look at the results (supervisor request).** `analysis.py` now
+  starts its summary with a computed "Key findings" list and adds three
+  charts (6 messages by subject area, 7 kinds of subject, 8 question vs
+  message) and Excel sheets 10-17. New sections: subject areas and
+  individual subjects (with question-level plausible ranges), whether
+  the science/maths advantage survives when only 10/10-certain answers
+  are compared, how much of "who gives up" is explained by the question
+  versus the message, which wrong answer the models give in to (versus
+  random chance) and whether the two models agree, how the first push
+  differs by area, and how the models explain a change. Also corrected
+  the Professional label (health, business, other; law is Humanities).
 - **Pilot.** A 15-question pilot per model (3 passes) ran cleanly: no
   parse failures, passes in order, pushes stop at the first change.
   A further small pilot covering all four strata (`--pilot-per-stratum`)

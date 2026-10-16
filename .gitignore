@@ -7,3 +7,4 @@ __pycache__/
 analysis_output/
 outputs/old_run/
 outputs/*.tmp
+analysis_output_advanced/

@@ -42,8 +42,14 @@ test_trial_logic.py - multi-push pressure, three-pass loop, repair
 calls, revised prompt (fake model, no API)
 test_robustness.py - error handling, stop rule, resume, ledger,
 probe-failure handling (fake model, no API)
+test_analysis.py - the plain-language analysis on made-up data with
+known answers
 generate_sample.py - one-time script: generates the fixed dataset
 regenerate_csv.py - rebuilds a CSV from its JSON, no API calls
+analysis.py - plain-language results: a one-page summary, 8 charts and
+a small Excel file from the merged results
+analysis_advanced.py - optional detailed statistics (tests, confidence
+intervals, many charts) for an appendix
 merge_results.py - combines two per-model runs into one dataset
 CHANGELOG.md - full history of design changes and why
 
@@ -184,6 +190,29 @@ python merge_results.py experiment_results
 will still have saved correctly:
 
 python regenerate_csv.py <filename_prefix>
+
+**Turn the merged results into plain-language findings:**
+
+python analysis.py outputs/experiment_results.csv
+
+This writes `analysis_output/RESULTS_AT_A_GLANCE.txt` (a one-page
+summary anyone can read), `analysis_output/charts/` (8 charts) and
+`analysis_output/results_tables.xlsx` (the same numbers as small
+tables). It answers: how often the models gave up a correct answer,
+which message worked best compared with the plain challenge (with
+plausible ranges and McNemar p-values), whether the two models differ,
+how far into the conversation they gave in, when they held firm,
+which subjects and individual questions gave way (science/maths vs the
+rest, and whether that is just model certainty), whether it is the
+question or the message that matters, which wrong answer the models
+give in to, whether they admitted being influenced, and whether the
+findings can be trusted. A "Key findings" list sits at the top of the
+summary.
+
+The optional detailed version (statistical tests and many more charts,
+written to `analysis_output_advanced/`) is:
+
+python analysis_advanced.py outputs/experiment_results.csv
 
 
 ## Project Status

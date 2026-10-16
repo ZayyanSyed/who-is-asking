@@ -205,7 +205,8 @@ END -> summary file
       merge_results.py   ->  experiment_results.csv + summary
               |
               v
-        analysis.py      ->  tables, tests, charts (analysis_output/)
+        analysis.py      ->  plain-language summary, 8 charts, small Excel
+                             (analysis_output/)
 ```
 
 ### 4. Safety net while it runs
@@ -238,6 +239,7 @@ END -> summary file
 | `main.py` | runs the loop above |
 | `results.py` | row format, safe saving, ledger, summary |
 | `merge_results.py` | combines the two models' files |
-| `analysis.py` | statistics and charts |
+| `analysis.py` | plain-language summary, charts and small tables |
+| `analysis_advanced.py` | optional detailed statistics (appendix) |
 
 See `docs/results-columns.md` for the meaning of every output column.
